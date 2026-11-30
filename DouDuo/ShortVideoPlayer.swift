@@ -504,6 +504,8 @@ struct PlayerPage: View {
     @State private var lastNowPlaying = -10.0
     /// 静音（右下角按钮，全局记住）
     @AppStorage("douyin_muted_v1") private var muted = false
+    /// 完整画面模式上下留边的玻璃质感（模糊同源画面）：默认开，可在设置关。
+    @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     @Environment(\.ddScale) private var ui
 
     private var dmStress: Bool {
@@ -598,6 +600,15 @@ struct PlayerPage: View {
     private var showsVideoAboveComments: Bool { isActive && commentVideoFrame != nil }
 
     private var fillsVideoPlane: Bool { fillWidth && !showsVideoAboveComments }
+    /// 画面是否真的有留边（需要玻璃底）：完整画面模式，或铺满模式下异向视频（竖屏看横屏）。
+    /// 屏幕尺寸用主屏纵横比近似即可，仅判同向，不受分栏/折叠的精确几何影响。
+    private var hasLetterbox: Bool {
+        let screen = UIScreen.main.bounds
+        let screenAspect = screen.width / max(1, screen.height)
+        return DYVideoFit.presentation(fillWidth: fillsVideoPlane,
+                                       videoAspect: videoAspect,
+                                       screenAspect: screenAspect) == .aspectFit
+    }
     /// 实际播放速度（含按住的临时 2 倍）：播放器、音频引擎、弹幕时钟和倍速角标都认这一个值
     private var actualRate: Double { rateBoost ? 2 : effectiveRate }
     private var playRate: Float { Float(actualRate) }
@@ -652,6 +663,23 @@ struct PlayerPage: View {
         ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白（老板定：出帧前纯黑）
             Color.black
+            // 完整画面模式：上下留边透出同源画面的模糊放大版（毛玻璃质感），替代死黑。
+            // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；
+            // 默认铺满模式根本不建这一层（零开销），不做任何逐帧像素回读，模糊交给 GPU 合成。
+            if glassLetterbox && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
+                ZStack {
+                    if let vlc {
+                        VLCPlayerSurface(controller: vlc, fillWidth: true)
+                    } else if let player {
+                        VideoSurface(player: player, fillWidth: true)
+                    }
+                }
+                .ignoresSafeArea(edges: playbackSafeAreaEdges)
+                .blur(radius: 26)
+                .overlay(Color.black.opacity(0.42))
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
             // All playback entry points share this backdrop. Mask the player's
             // opaque letterbox below so uncovered areas reveal the blurred cover.
             // 老板要求「不要封面、不要预览图」：没出画面就保持纯黑（原来这里铺模糊封面，起播时会闪一下）

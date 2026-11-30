@@ -20,6 +20,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
     /// 评论面板背景透明度（11-27 老板要求可调，调低可透出下方视频）
     @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
+    @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     // 播放
     @AppStorage(DYPlaybackQuality.storageKey) private var playQuality = DYPlaybackQuality.p720.rawValue
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
@@ -84,10 +85,14 @@ struct DYSettingsScreen: View {
                         Slider(value: $commentOpacity, in: 0...1.0, step: 0.05)
                     }
                     .accessibilityIdentifier("settings.comment.opacity")
+                    row(.chrome) {
+                        Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
+                    }
+                    .accessibilityIdentifier("settings.glass.letterbox")
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("评论背景可调到 0% 完全透明，透出下方视频；文字始终保持清晰。")
+                    Text("评论背景可调到 0% 完全透明。切到「完整画面」模式时，上下留边会透出模糊视频替代纯黑；若觉得耗电或卡顿可关闭。")
                 }
 
                 Section {

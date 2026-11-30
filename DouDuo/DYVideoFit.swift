@@ -112,3 +112,10 @@ enum DYVideoFit {
         return halfFolded ? !landscapeWindow : landscapeWindow
     }
 }
+
+/// 完整画面模式上下留边的「玻璃」效果：透出同源画面的模糊放大版替代死黑。
+/// 只在非铺满 + 当前页启用；默认铺满模式完全不建这层，零开销。
+enum DYGlassLetterbox {
+    static let key = "douyin_glass_letterbox_v1"
+    static let defaultValue = true
+}
