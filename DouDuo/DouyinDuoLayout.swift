@@ -896,10 +896,11 @@ extension View {
         else { self }
     }
     @ViewBuilder func dyPanelGlass<S: Shape>(in shape: S, opacity: Double = 1) -> some View {
-        // 老板 11-27：评论背景要能调到 0% 全透明。毛玻璃没法精确控制透明度，
-        // 低透明度改用纯色背景（只铺在底层，评论文字不受影响）；100% 时保留原来的毛玻璃。
+        // 老板 11-30：透明度调低时用「不透明」纯色底，不再半透明叠在视频上——
+        // 亮色模式 ddBackground=白配黑字、暗色模式=黑配白字，永远清晰（半透明会让黑字落在深色视频上看不清）。
+        // 100% 时保留原来的毛玻璃（透出视频）。不透明纯色比毛玻璃还省，零额外开销。
         if opacity < 0.999 {
-            self.background(shape.fill(Color.ddBackground.opacity(max(0, opacity))))
+            self.background(shape.fill(Color.ddBackground))
         } else if #available(iOS 26.0, *) {
             self.glassEffect(.regular, in: shape)
         } else {

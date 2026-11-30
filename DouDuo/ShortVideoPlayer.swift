@@ -678,7 +678,8 @@ struct PlayerPage: View {
                 }
                 .ignoresSafeArea(edges: playbackSafeAreaEdges)
                 .blur(radius: 26)
-                .overlay(Color.black.opacity(0.42))
+                // 老板 11-30：原 0.42 暗化偏黑，降到 0.20 让视频主色多透出来
+                .overlay(Color.black.opacity(0.20))
                 .allowsHitTesting(false)
                 .transition(.opacity)
             }

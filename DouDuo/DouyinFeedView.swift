@@ -5432,10 +5432,10 @@ struct DYCommentPanel: View {
         .accessibilityIdentifier("douyin.comments.panel")
         .padding(.trailing, fillsPane ? trailingInset : 0)
         .background {
-            // 只调背景透明度，评论文字保持清晰；调低可透出下方视频（0% 全透明）。
-            // 毛玻璃的 opacity 在部分 iOS 版本上降不到全透明，低透明度统一改用纯色。
+            // 老板 11-30：透明度调低时用不透明底，避免黑字落在深色视频上看不清。
+            // ddBackground 亮色=白配黑字、暗色=黑配白字，永远清晰；不透明比毛玻璃更省。
             if fillsPane || commentOpacity < 0.999 {
-                Color.ddBackground.opacity(max(0, commentOpacity))
+                Color.ddBackground
             } else {
                 GlassBackground()
             }
@@ -5452,7 +5452,7 @@ struct DYCommentPanel: View {
     private var classicBody: some View {
         panelContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(fillsPane ? Color(uiColor: .secondarySystemBackground).opacity(commentOpacity) : .clear)
+            .background(fillsPane ? Color(uiColor: .secondarySystemBackground) : .clear)
             .clipped()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("douyin.comments.panel")
@@ -5541,7 +5541,7 @@ struct DYCommentPanel: View {
                 inputBar
             }
             .fixedSize(horizontal: false, vertical: true)
-            .background(fillsPane ? Color.ddBackground.opacity(commentOpacity) : .clear)
+            .background(fillsPane ? Color.ddBackground : .clear)
         }
     }
 
