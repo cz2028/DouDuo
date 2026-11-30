@@ -506,6 +506,7 @@ struct PlayerPage: View {
     @AppStorage("douyin_muted_v1") private var muted = false
     /// 完整画面模式上下留边的玻璃质感（模糊同源画面）：默认开，可在设置关。
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
+    @AppStorage(DYGlassLetterbox.opacityKey) private var glassOpacity = DYGlassLetterbox.defaultOpacity
     @Environment(\.ddScale) private var ui
 
     private var dmStress: Bool {
@@ -666,7 +667,7 @@ struct PlayerPage: View {
             // 完整画面模式：上下留边透出同源画面的模糊放大版（毛玻璃质感），替代死黑。
             // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；
             // 默认铺满模式根本不建这一层（零开销），不做任何逐帧像素回读，模糊交给 GPU 合成。
-            if glassLetterbox && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
+            if glassLetterbox && glassOpacity > 0.01 && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
                 ZStack {
                     if let vlc {
                         VLCPlayerSurface(controller: vlc, fillWidth: true)
@@ -676,7 +677,8 @@ struct PlayerPage: View {
                 }
                 .ignoresSafeArea(edges: playbackSafeAreaEdges)
                 .blur(radius: 26)
-                .overlay(Color.black.opacity(0.42))
+                // 透明度越高越透出模糊视频（暗化越弱）；调到 0 则整层退出，露出纯黑留边。
+                .overlay(Color.black.opacity(1 - glassOpacity))
                 .allowsHitTesting(false)
                 .transition(.opacity)
             }

@@ -21,6 +21,7 @@ struct DYSettingsScreen: View {
     /// 评论面板背景透明度（11-27 老板要求可调，调低可透出下方视频）
     @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
+    @AppStorage(DYGlassLetterbox.opacityKey) private var glassOpacity = DYGlassLetterbox.defaultOpacity
     // 播放
     @AppStorage(DYPlaybackQuality.storageKey) private var playQuality = DYPlaybackQuality.p720.rawValue
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
@@ -89,6 +90,18 @@ struct DYSettingsScreen: View {
                         Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
                     }
                     .accessibilityIdentifier("settings.glass.letterbox")
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("留边玻璃透明度")
+                            Spacer()
+                            Text("\(Int(glassOpacity * 100))%")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Slider(value: $glassOpacity, in: 0...1.0, step: 0.05)
+                            .disabled(!glassLetterbox)
+                    }
+                    .opacity(glassLetterbox ? 1 : 0.5)
+                    .accessibilityIdentifier("settings.glass.opacity")
                 } header: {
                     Text("界面")
                 } footer: {
