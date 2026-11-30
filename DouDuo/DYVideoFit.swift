@@ -118,8 +118,4 @@ enum DYVideoFit {
 enum DYGlassLetterbox {
     static let key = "douyin_glass_letterbox_v1"
     static let defaultValue = true
-    /// 留边玻璃透明度（和评论同语义）：1 = 完整毛玻璃（默认，保持老观感）；
-    /// 0 = 玻璃完全透明，透出下方清晰铺满的视频画面（不是纯黑）。换 v2 key 让默认值重新生效。
-    static let opacityKey = "douyin_glass_letterbox_opacity_v2"
-    static let defaultOpacity: Double = 1.0
 }
