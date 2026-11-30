@@ -460,7 +460,13 @@ struct DYInlineCommentPlacement {
     @MainActor init?(_ geo: GeometryProxy, aweme: DYAweme?, enabled: Bool, allowsPortraitLift: Bool = false,
                      showsCaption: Bool, usesCompactPanel: Bool) {
         guard !DYDuoMetrics.foldIsActive(geo), let aweme else { return nil }
-        let landscapeLift = Self.applies(to: aweme, enabled: enabled)
+        // 横屏视频（aspect>1）原来只在折叠屏/横屏堆叠（enabled）时收缩；竖屏手机上 enabled=false 会漏掉，
+        // 于是横屏视频开评论变底部面板盖住、不往上缩（老板 11-30 反馈）。主 feed 传 allowsPortraitLift=true，
+        // 让竖屏手机上的横屏视频也走同一套「缩小上移」；其它页面不传，行为不变。
+        let landscapeRaw = Self.applies(to: aweme, enabled: enabled)
+            || (allowsPortraitLift && aweme.images.isEmpty && aweme.play != nil
+                && aweme.videoAspect.isFinite && aweme.videoAspect > 1)
+        let landscapeLift = landscapeRaw
         let portraitLift = allowsPortraitLift && Self.appliesPortrait(to: aweme)
         let liftsVideo = landscapeLift || portraitLift
         let compactCaption = showsCaption && (enabled || geo.size.width < DYDuoMetrics.legacyWideMin)
