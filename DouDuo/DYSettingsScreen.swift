@@ -21,6 +21,7 @@ struct DYSettingsScreen: View {
     /// 评论面板背景透明度（11-27 老板要求可调，调低可透出下方视频）
     @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
+    @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     // 播放
     @AppStorage(DYPlaybackQuality.storageKey) private var playQuality = DYPlaybackQuality.p720.rawValue
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
@@ -89,10 +90,14 @@ struct DYSettingsScreen: View {
                         Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
                     }
                     .accessibilityIdentifier("settings.glass.letterbox")
+                    row(.chrome) {
+                        Toggle("全屏拉伸（不裁切）", isOn: $stretchFill)
+                    }
+                    .accessibilityIdentifier("settings.stretch.fill")
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("评论背景 100% 为毛玻璃（透出视频）；调低则用不透明底色保证文字清晰，不会黑底黑字。切到「完整画面」或看横屏视频时，上下留边透出毛玻璃质感替代死黑；若觉得耗电或卡顿可关闭开关。")
+                    Text("「全屏拉伸」把画面纵向拉满整屏、内容完全不裁，代价是人物略显瘦长（9:16 视频放全面屏）。评论背景 100% 为毛玻璃，调低则用不透明底色保证文字清晰。完整画面留边透出毛玻璃替代死黑，觉得耗电可关。")
                 }
 
                 Section {

@@ -105,6 +105,14 @@ enum DYVideoFit {
         return CGFloat(max(screenAspect / videoAspect, videoAspect / screenAspect))
     }
 
+    /// 拉伸铺满（不裁切）：VLC 的非等比缩放，把等比 fit 后的画面拉到刚好填满屏幕。
+    /// 视频比屏幕宽 → 只拉高；视频比屏幕瘦 → 只拉宽。内容全保留，代价是画面变形。
+    static func vlcStretchScale(videoAspect: Double, screenAspect: Double) -> (x: CGFloat, y: CGFloat) {
+        guard videoAspect > 0, screenAspect > 0 else { return (1, 1) }
+        return videoAspect < screenAspect ? (1, CGFloat(videoAspect / screenAspect))
+                                          : (CGFloat(screenAspect / videoAspect), 1)
+    }
+
     /// 推荐流按横屏还是竖屏选片（老板 2026-11-17）：半折叠时横竖反过来。
     /// 竖拿半折（视频在上半块，是横的）→ 横屏；横拿半折（视频在左半块，是竖的）→ 竖屏；没半折看窗口宽高。
     static func feedPlaysLandscape(window: CGSize, halfFolded: Bool) -> Bool {
@@ -118,4 +126,11 @@ enum DYVideoFit {
 enum DYGlassLetterbox {
     static let key = "douyin_glass_letterbox_v1"
     static let defaultValue = true
+}
+
+/// 全屏拉伸铺满（不裁切）：用 AVPlayerLayer.videoGravity=.resize 把画面非等比拉满整屏。
+/// 内容完整保留、不留黑边，代价是画面变形（9:16 塞 19:9 屏人物略瘦长）。默认关，用户主动开。
+enum DYStretchFill {
+    static let key = "douyin_stretch_fill_v1"
+    static let defaultValue = false
 }
