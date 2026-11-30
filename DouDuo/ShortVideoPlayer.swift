@@ -667,18 +667,30 @@ struct PlayerPage: View {
             // 完整画面模式：上下留边透出同源画面的模糊放大版（毛玻璃质感），替代死黑。
             // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；
             // 默认铺满模式根本不建这一层（零开销），不做任何逐帧像素回读，模糊交给 GPU 合成。
-            if glassLetterbox && glassOpacity > 0.01 && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
+            if glassLetterbox && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
                 ZStack {
+                    // 底：清晰铺满的同源画面。玻璃透明度拉到 0 时透出的就是它（不是纯黑）。
                     if let vlc {
                         VLCPlayerSurface(controller: vlc, fillWidth: true)
                     } else if let player {
                         VideoSurface(player: player, fillWidth: true)
                     }
+                    // 面：毛玻璃层，透明度可调。0 = 完全透明（露出清晰底），1 = 完整毛玻璃。
+                    // 和评论区「背景透明度」完全同语义：数值是这一层的不透明度。
+                    if glassOpacity > 0.01 {
+                        ZStack {
+                            if let vlc {
+                                VLCPlayerSurface(controller: vlc, fillWidth: true)
+                            } else if let player {
+                                VideoSurface(player: player, fillWidth: true)
+                            }
+                        }
+                        .blur(radius: 26)
+                        .overlay(Color.black.opacity(0.42))
+                        .opacity(glassOpacity)
+                    }
                 }
                 .ignoresSafeArea(edges: playbackSafeAreaEdges)
-                .blur(radius: 26)
-                // 透明度越高越透出模糊视频（暗化越弱）；调到 0 则整层退出，露出纯黑留边。
-                .overlay(Color.black.opacity(1 - glassOpacity))
                 .allowsHitTesting(false)
                 .transition(.opacity)
             }
