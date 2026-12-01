@@ -508,7 +508,7 @@ struct PlayerPage: View {
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     /// 上下留边透明度：100% 毛玻璃，0% 透出铺满清晰画面（复用同一层，不多建播放器）。
     @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
-    /// 全屏拉伸铺满不裁切（老板 11-30 要试）：默认关，开了画面铺满整屏但略变形。
+    /// 官方样式铺满（12-01）：默认关，开了等比铺满裁边、主体不裁，顶部透明（抖音同款）。
     @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     @Environment(\.ddScale) private var ui
 
@@ -2434,8 +2434,9 @@ final class PlayerUIView: UIView {
         // 竖屏看横屏保持完整画面，不裁掉两侧。
         let sameOrientation = DYVideoFit.sameOrientation(videoAspect: video, screenAspect: screen)
         let crop = 1 - min(video, screen) / max(video, screen)
-        // 拉伸铺满不裁切：.resize 非等比拉满整屏（内容完整、画面略变形）；其余保持等比 fill/fit。
-        let g: AVLayerVideoGravity = stretch ? .resize :
+        // 12-01 官方样式开关：.resizeAspectFill 等比铺满、裁掉边缘但主体不裁，顶部透明（抖音同款）。
+        // 关掉则按原规则：同向 fill、异向 fit。
+        let g: AVLayerVideoGravity = stretch ? .resizeAspectFill :
             (DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: video, screenAspect: screen) == .aspectFill ? .resizeAspectFill : .resizeAspect)
         #if DEBUG
         if playerLayer.videoGravity != g {

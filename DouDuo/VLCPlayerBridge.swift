@@ -69,11 +69,11 @@ final class VLCPlayerUIView: UIView {
         // VLC 按等比 fit 渲染（必有黑边）。把渲染层放大到「刚好铺满」即可：竖屏视频按宽度、横屏按高度，
         // 超出屏幕部分看不见（居中缩放，裁切对称）。
         let video = vs.width / vs.height, screen = bounds.width / bounds.height
-        // 拉伸铺满不裁切：非等比缩放（只拉短的那一维），内容完整但变形；否则等比放大裁边。
+        // 12-01 官方样式开关：等比放大铺满、居中裁边（等同 AVPlayer 的 aspectFill），主体不裁、顶部透明。
         let t: CATransform3D
         if stretch {
-            let sc = DYVideoFit.vlcStretchScale(videoAspect: video, screenAspect: screen)
-            t = CATransform3DMakeScale(sc.x, sc.y, 1)
+            let s = DYVideoFit.vlcCoverScale(videoAspect: video, screenAspect: screen)
+            t = CATransform3DMakeScale(s, s, 1)
         } else {
             // 只在视频和屏幕同向时放大：竖屏看竖屏铺满宽度、横屏看横屏铺满高度；竖屏看横屏保持原样
             let s = DYVideoFit.vlcScale(fillWidth: fillWidth, videoAspect: video, screenAspect: screen)

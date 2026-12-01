@@ -105,12 +105,11 @@ enum DYVideoFit {
         return CGFloat(max(screenAspect / videoAspect, videoAspect / screenAspect))
     }
 
-    /// 拉伸铺满（不裁切）：VLC 的非等比缩放，把等比 fit 后的画面拉到刚好填满屏幕。
-    /// 视频比屏幕宽 → 只拉高；视频比屏幕瘦 → 只拉宽。内容全保留，代价是画面变形。
-    static func vlcStretchScale(videoAspect: Double, screenAspect: Double) -> (x: CGFloat, y: CGFloat) {
-        guard videoAspect > 0, screenAspect > 0 else { return (1, 1) }
-        return videoAspect < screenAspect ? (1, CGFloat(videoAspect / screenAspect))
-                                          : (CGFloat(screenAspect / videoAspect), 1)
+    /// 官方样式铺满（12-01）：VLC 等比放大到刚好盖满屏幕，居中裁掉多余边缘。
+    /// 等同 AVPlayerLayer.videoGravity = .resizeAspectFill：主体不裁、画面不变形、顶部透明。
+    static func vlcCoverScale(videoAspect: Double, screenAspect: Double) -> CGFloat {
+        guard videoAspect > 0, screenAspect > 0 else { return 1 }
+        return CGFloat(max(screenAspect / videoAspect, videoAspect / screenAspect))
     }
 
     /// 推荐流按横屏还是竖屏选片（老板 2026-11-17）：半折叠时横竖反过来。
@@ -140,8 +139,9 @@ enum DYLetterboxOpacity {
     static let maxDim: Double = 0.20
 }
 
-/// 全屏拉伸铺满（不裁切）：用 AVPlayerLayer.videoGravity=.resize 把画面非等比拉满整屏。
-/// 内容完整保留、不留黑边，代价是画面变形（9:16 塞 19:9 屏人物略瘦长）。默认关，用户主动开。
+/// 官方样式铺满（12-01）：等比放大到盖满整屏（AVPlayerLayer.videoGravity=.resizeAspectFill）。
+/// 裁掉两侧少量边缘、主体与人脸不裁，顶部透明、底部控件高度不变，与官方抖音观感一致。
+/// 沿用原 key（原为"全屏拉伸不裁切"变形方案），打开即切成官方等比铺满。默认关，用户主动开。
 enum DYStretchFill {
     static let key = "douyin_stretch_fill_v1"
     static let defaultValue = false

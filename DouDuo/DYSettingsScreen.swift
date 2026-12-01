@@ -91,13 +91,13 @@ struct DYSettingsScreen: View {
                     }
                     .accessibilityIdentifier("settings.glass.letterbox")
                     row(.chrome) {
-                        Toggle("全屏拉伸（不裁切）", isOn: $stretchFill)
+                        Toggle("官方样式（铺满不裁主体）", isOn: $stretchFill)
                     }
                     .accessibilityIdentifier("settings.stretch.fill")
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("「全屏拉伸」把画面纵向拉满整屏、内容完全不裁，代价是人物略显瘦长（9:16 视频放全面屏）。完整画面留边透出同源模糊画面，100% 为毛玻璃、调低逐渐透出清晰铺满画面（不增加播放器层）。关掉玻璃开关则留边纯黑。")
+                    Text("「官方样式」等比放大铺满整屏，裁掉两侧少量边缘但人脸和字幕不裁，顶部透明、底部控件高度不变（抖音同款）。完整画面留边透出同源模糊画面，100% 为毛玻璃、调低逐渐透出清晰画面（不增加播放器层）。关掉玻璃开关则留边纯黑。")
                 }
 
                 Section {
