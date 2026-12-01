@@ -1809,6 +1809,12 @@ final class DYFeedModel: ObservableObject {
             DYLiveModel.log("DDMIX added=\(added) pool=\(pool.count) ratio=\(targetRatio.map { String(format: "%.2f", $0) } ?? "off") landscapeOnly=\(landscapeOnlyActive) wide=\(screenWide) recent=\(items.suffix(20).filter(Self.isPortrait).count)/\(min(20, items.count))")
             error = (items.isEmpty && added == 0) ? (DYHashtagFilter(rawValue: defaults.string(forKey: DYHashtagFilter.storageKey) ?? "").tags.isEmpty
                 ? "暂时没刷到推荐，登录后或稍后再试" : "暂时没有符合屏蔽关键词条件的推荐，可调整屏蔽关键词或稍后重试") : nil
+            // 连接层预热（老板 12-01）：feed 到位后提前跟接下来几条视频的 CDN host 握手，
+            // 用户划到时省掉 DNS+TCP+TLS。放后台跑，不占主线程；去重后最多 4 个 host。
+            if DYStream.enabled, !items.isEmpty {
+                let heads = Array(items.prefix(6))
+                Task.detached(priority: .utility) { DYStreamLoader.shared.warmup(heads) }
+            }
         } catch {
             if !offlinePlayback, epoch == offlineEpoch, items.isEmpty { self.error = error.localizedDescription }
         }

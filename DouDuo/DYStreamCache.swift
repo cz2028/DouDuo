@@ -474,8 +474,45 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
     /// 播放位置 / 当前条一变就 +1；挂起的请求看到变化就回去重新判断
     private var generation = 0
 
+    /// CDN 连接预热：已握过手的 host（每个 host 一次，不重复浪费流量）。
+    private var preconnected = Set<String>()
+    private let preconnectLock = NSLock()
+
     func bump() { lock.lock(); generation &+= 1; lock.unlock() }
     private var gen: Int { lock.lock(); defer { lock.unlock() }; return generation }
+
+    /// feed 到位后预热接下来几条视频的 CDN 连接（老板 12-01「连接层优化」）。
+    ///
+    /// 原理：每条视频的 play 地址是带签名的 CDN URL，不同视频常落在不同 host；
+    /// 首次请求一个新 host 要 DNS + TCP + TLS 握手，4G 下 0.2–0.5s，用户划到那一刻才做就成了「慢」。
+    /// 这里在还没划到之前就用 `Range: bytes=0-0` 只取 1 字节，提前把握手做完、连接留在池子里。
+    ///
+    /// 关键：**必须用 self.session** —— URLSession 的连接池是按 session 实例共享的，
+    /// 换个 session 预热等于没做（连接进的是另一个池，起播请求还是得重新握手）。
+    /// 每个 host 只预热一次，最多 4 条（蜂窝 2 条省流量），3 秒超时不占连接。
+    func warmup(_ items: [DYAweme]) {
+        let cap = DYNetPath.shared.cellular ? 2 : 4
+        var seen = Set<String>()
+        var targets: [URL] = []
+        for a in items {
+            guard let s = a.play ?? a.playFast, let u = URL(string: s), let host = u.host else { continue }
+            guard seen.insert(host).inserted else { continue }
+            targets.append(u)
+            if targets.count >= cap { break }
+        }
+        for u in targets {
+            let key = u.host ?? u.absoluteString
+            preconnectLock.lock(); let fresh = preconnected.insert(key).inserted; preconnectLock.unlock()
+            guard fresh else { continue }
+            var r = URLRequest(url: u)
+            r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            r.timeoutInterval = 3
+            DYMedia.headers.forEach { r.setValue($1, forHTTPHeaderField: $0) }
+            let task = session.dataTask(with: r)
+            task.delegate = DYPreconnectDelegate.shared
+            task.resume()
+        }
+    }
 
     /// 超出允许范围的请求在这里等：播放位置推进 / 换条 / 超时 就回去重算
     private func park(seconds: Double) async throws {
@@ -812,6 +849,17 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
     }
 }
 
+
+/// CDN 连接预热的回调：拿到响应头（握手已完成）立刻取消，不下载正文。
+/// 连接留在 session 池里，接下来真正的 Range 请求直接复用，省掉一次握手。
+final class DYPreconnectDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let shared = DYPreconnectDelegate()
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        completionHandler(.cancel)
+    }
+}
 
 /// 用 dataTask + delegate 按块收数据（替代逐字节的 URLSession.AsyncBytes）
 final class DYChunkStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
