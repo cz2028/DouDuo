@@ -128,6 +128,18 @@ enum DYGlassLetterbox {
     static let defaultValue = true
 }
 
+/// 上下留边透明度（老板 12-01：把已失效的评论透明度滑块挪到这里）。
+/// 与全局「透明度」语义一致：100% = 不透明（现状毛玻璃），0% = 完全透出铺满的清晰画面。
+/// 只调模糊半径和暗化强度，复用同一层铺满播放器，不增加额外层。
+enum DYLetterboxOpacity {
+    static let key = "douyin_letterbox_opacity_v1"
+    static let defaultValue: Double = 1.0
+    /// 毛玻璃最大模糊半径。
+    static let maxBlur: Double = 26
+    /// 毛玻璃最大暗化（盖住两层缩放错位）。
+    static let maxDim: Double = 0.20
+}
+
 /// 全屏拉伸铺满（不裁切）：用 AVPlayerLayer.videoGravity=.resize 把画面非等比拉满整屏。
 /// 内容完整保留、不留黑边，代价是画面变形（9:16 塞 19:9 屏人物略瘦长）。默认关，用户主动开。
 enum DYStretchFill {

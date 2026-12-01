@@ -506,6 +506,8 @@ struct PlayerPage: View {
     @AppStorage("douyin_muted_v1") private var muted = false
     /// 完整画面模式上下留边的玻璃质感（模糊同源画面）：默认开，可在设置关。
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
+    /// 上下留边透明度：100% 毛玻璃，0% 透出铺满清晰画面（复用同一层，不多建播放器）。
+    @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
     /// 全屏拉伸铺满不裁切（老板 11-30 要试）：默认关，开了画面铺满整屏但略变形。
     @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     @Environment(\.ddScale) private var ui
@@ -675,6 +677,8 @@ struct PlayerPage: View {
             // 老板 11-30：取消可调透明度——为支持「0% 透出清晰底」曾多挂一层 VideoSurface
             // （独立 AVPlayerLayer，多一份内存与逐帧合成）。固定单层毛玻璃更省资源。
             if glassLetterbox && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
+                // 老板 12-01：透明度只调模糊/暗化强度，不增减层。
+                // 100% = 现状毛玻璃（blur26 + 暗化 0.20）；0% = 模糊与暗化都归零，露出铺满的清晰画面。
                 ZStack {
                     if let vlc {
                         VLCPlayerSurface(controller: vlc, fillWidth: true)
@@ -683,9 +687,8 @@ struct PlayerPage: View {
                     }
                 }
                 .ignoresSafeArea(edges: playbackSafeAreaEdges)
-                .blur(radius: 26)
-                // 老板 11-30：原 0.42 暗化偏黑，降到 0.20 让视频主色多透出来
-                .overlay(Color.black.opacity(0.20))
+                .blur(radius: CGFloat(DYLetterboxOpacity.maxBlur * letterboxOpacity))
+                .overlay(Color.black.opacity(DYLetterboxOpacity.maxDim * letterboxOpacity))
                 .allowsHitTesting(false)
                 .transition(.opacity)
             }

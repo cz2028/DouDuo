@@ -5148,8 +5148,7 @@ struct DYCommentPanel: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.dyCommentTrailingCleared) private var trailingCleared
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
-    /// 评论背景透明度（老板 11-27）：调低可透出下方视频，默认不透明
-    @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
+    // 12-01：评论透明度滑块已挪给视频上下留边，评论区固定不透明。
     /// 评论面板四种界面统一用经典样式（老板 2026-11-17 定，外屏内屏都一样）。
     private var usesClassicComments: Bool {
         if #available(iOS 27.1, *) { return true }
@@ -5432,9 +5431,8 @@ struct DYCommentPanel: View {
         .accessibilityIdentifier("douyin.comments.panel")
         .padding(.trailing, fillsPane ? trailingInset : 0)
         .background {
-            // 老板 11-30：透明度调低时用不透明底，避免黑字落在深色视频上看不清。
-            // ddBackground 亮色=白配黑字、暗色=黑配白字，永远清晰；不透明比毛玻璃更省。
-            if fillsPane || commentOpacity < 0.999 {
+            // 12-01：评论区固定不透明，fillsPane 时用不透明底，其余保持毛玻璃。
+            if fillsPane {
                 Color.ddBackground
             } else {
                 GlassBackground()

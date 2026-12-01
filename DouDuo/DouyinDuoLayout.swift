@@ -509,7 +509,7 @@ struct DYInlineCommentOverlay: ViewModifier {
     let onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
+    // 12-01 老板：评论打开时视频收缩上移，评论区不再需要透明；透明度滑块已挪给视频上下留边。
 
     func body(content: Content) -> some View {
         content
@@ -525,7 +525,7 @@ struct DYInlineCommentOverlay: ViewModifier {
                             .onTapGesture(perform: onClose)
                             .accessibilityHidden(true)
                         DYEdgePanelSurface(width: placement.panelWidth, height: placement.panelHeight,
-                                           surfaceOpacity: commentOpacity, onClose: onClose) {
+                                           surfaceOpacity: 1, onClose: onClose) {
                             DYCommentPanel(bridge: bridge, aweme: aweme, onClose: onClose, focus: focus)
                                 .id(aweme.id)
                         }
@@ -598,7 +598,7 @@ struct DYBottomPanelContentHeightKey: PreferenceKey {
 
 private struct DYEdgeBottomPanel<Panel: View>: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
+    // 12-01：评论区透明度滑块已挪给视频留边，这里固定不透明。
     @State private var contentHeight: CGFloat?
     let kind: DYBottomSheetKind
     @ViewBuilder var panel: () -> Panel
@@ -618,7 +618,7 @@ private struct DYEdgeBottomPanel<Panel: View>: View {
                     .onTapGesture { dismiss() }
                     .accessibilityHidden(true)
                 DYEdgePanelSurface(width: panelWidth, height: panelHeight,
-                                   surfaceOpacity: kind == .comments ? commentOpacity : 1,
+                                   surfaceOpacity: 1,
                                    onClose: { dismiss() }) {
                     panel()
                         .onPreferenceChange(DYBottomPanelContentHeightKey.self) { height in

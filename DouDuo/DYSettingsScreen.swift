@@ -18,8 +18,8 @@ struct DYSettingsScreen: View {
     // 界面
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
-    /// 评论面板背景透明度（11-27 老板要求可调，调低可透出下方视频）
-    @AppStorage(DYCommentOpacity.key) private var commentOpacity = DYCommentOpacity.defaultValue
+    /// 视频上下留边透明度（12-01 老板：从已失效的评论透明度滑块挪过来）
+    @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     // 播放
@@ -78,14 +78,14 @@ struct DYSettingsScreen: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("评论背景透明度")
+                            Text("视频上下留边透明度")
                             Spacer()
-                            Text("\(Int(commentOpacity * 100))%")
+                            Text("\(Int(letterboxOpacity * 100))%")
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
-                        Slider(value: $commentOpacity, in: 0...1.0, step: 0.05)
+                        Slider(value: $letterboxOpacity, in: 0...1.0, step: 0.05)
                     }
-                    .accessibilityIdentifier("settings.comment.opacity")
+                    .accessibilityIdentifier("settings.letterbox.opacity")
                     row(.chrome) {
                         Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
                     }
@@ -97,7 +97,7 @@ struct DYSettingsScreen: View {
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("「全屏拉伸」把画面纵向拉满整屏、内容完全不裁，代价是人物略显瘦长（9:16 视频放全面屏）。评论背景 100% 为毛玻璃，调低则用不透明底色保证文字清晰。完整画面留边透出毛玻璃替代死黑，觉得耗电可关。")
+                    Text("「全屏拉伸」把画面纵向拉满整屏、内容完全不裁，代价是人物略显瘦长（9:16 视频放全面屏）。完整画面留边透出同源模糊画面，100% 为毛玻璃、调低逐渐透出清晰铺满画面（不增加播放器层）。关掉玻璃开关则留边纯黑。")
                 }
 
                 Section {
