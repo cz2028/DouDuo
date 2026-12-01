@@ -508,8 +508,6 @@ struct PlayerPage: View {
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     /// 上下留边透明度：100% 毛玻璃，0% 透出铺满清晰画面（复用同一层，不多建播放器）。
     @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
-    /// 官方样式铺满（12-01）：默认关，开了等比铺满裁边、主体不裁，顶部透明（抖音同款）。
-    @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     @Environment(\.ddScale) private var ui
 
     private var dmStress: Bool {
@@ -603,14 +601,11 @@ struct PlayerPage: View {
     /// 评论打开且外屏要把横屏视频移到评论上方：四种界面都一样（评论统一用经典几何，老板 2026-11-17 定）
     private var showsVideoAboveComments: Bool { isActive && commentVideoFrame != nil }
 
-    /// 拉伸开启时画面要铺满整屏、mask 也不能裁回 fit 尺寸；评论小窗仍用原逻辑（受 commentVideoFrame 约束）。
-    private var stretchActive: Bool { stretchFill && !showsVideoAboveComments }
-    private var fillsVideoPlane: Bool { (fillWidth || stretchFill) && !showsVideoAboveComments }
-    /// 画面是否真的有留边（需要玻璃底）：完整画面模式，或铺满模式下异向视频（竖屏看横屏）。
-    /// 屏幕尺寸用主屏纵横比近似即可，仅判同向，不受分栏/折叠的精确几何影响。
+    private var fillsVideoPlane: Bool { fillWidth && !showsVideoAboveComments }
+    /// 画面是否真的有留边（需要玻璃底）：按视频与屏幕的实际比例判断（抖音同款）。
+    /// 比例合适（同向且视频不比屏幕瘦）时铺满、无留边；否则保持完整画面、留边。
+    /// 屏幕尺寸用主屏纵横比近似即可，不受分栏/折叠的精确几何影响。
     private var hasLetterbox: Bool {
-        // 拉伸铺满时画面填满整屏，没有留边，不建毛玻璃层。
-        guard !stretchActive else { return false }
         let screen = UIScreen.main.bounds
         let screenAspect = screen.width / max(1, screen.height)
         return DYVideoFit.presentation(fillWidth: fillsVideoPlane,
@@ -754,7 +749,7 @@ struct PlayerPage: View {
             }
             // 抖音同款：铺满到状态栏时补一层极淡顶部渐变，白字时间/信号在亮色画面上也看得清。
             // 只在铺满、当前页、没把视频移到评论上方、非分栏窗格时画；完整画面本来就有黑边，不需要。
-            if (fillWidth || stretchFill) && isActive && !showsVideoAboveComments && !restrictsPlaybackToPane {
+            if fillWidth && isActive && !showsVideoAboveComments && !restrictsPlaybackToPane {
                 LinearGradient(colors: [.black.opacity(0.32), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 96)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1062,12 +1057,12 @@ struct PlayerPage: View {
         ZStack {
             if let vlc {
                 // 画面铺到屏幕边缘（状态栏/底部安全区也盖住）：跟抖音原生一样，不留上下黑边
-                VLCPlayerSurface(controller: vlc, fillWidth: fillsVideoPlane, stretch: stretchActive).ignoresSafeArea(edges: playbackSafeAreaEdges)
+                VLCPlayerSurface(controller: vlc, fillWidth: fillsVideoPlane).ignoresSafeArea(edges: playbackSafeAreaEdges)
             } else if let player {
                 // 画面层真正有帧可显示（isReadyForDisplay）就撤掉封面：预加载 / 本地缓存的视频滑过来就是真画面，
                 // 不再「先闪一下封面再播」
                 ZStack {
-                    VideoSurface(player: player, fillWidth: fillsVideoPlane, stretch: stretchActive, onReady: { if !firstFrame { firstFrame = true }; DYReadiness.mark(id) },
+                    VideoSurface(player: player, fillWidth: fillsVideoPlane, onReady: { if !firstFrame { firstFrame = true }; DYReadiness.mark(id) },
                                  pictureInPicture: pictureInPicture,
                                  pictureInPictureEnabled: DYAutoPiP.shortVideoWantsAutomaticPiP(
                                      preference: autoPiP, cleanScreen: cleanScreen, isActive: isActive),
@@ -1082,7 +1077,7 @@ struct PlayerPage: View {
                     // 头部缓存接在线流：新播放器先叠在上面亮相（已缓冲、时间点对齐），再撤掉旧的，
                     // 避免换 AVPlayerLayer 的 player 时断帧
                     if let np = nextPlayer {
-                        VideoSurface(player: np, fillWidth: fillsVideoPlane, stretch: stretchActive)
+                        VideoSurface(player: np, fillWidth: fillsVideoPlane)
                             .ignoresSafeArea(edges: playbackSafeAreaEdges)
                             .opacity(nextOpacity)
                             .allowsHitTesting(false)
@@ -1093,7 +1088,7 @@ struct PlayerPage: View {
             }
             if vlc == nil, let hd = hdPlayer {
                 // 0.001 而不是 0：完全透明的层可能不出画面，换上来时会黑一下
-                VideoSurface(player: hd, fillWidth: fillsVideoPlane, stretch: stretchActive).ignoresSafeArea(edges: playbackSafeAreaEdges)
+                VideoSurface(player: hd, fillWidth: fillsVideoPlane).ignoresSafeArea(edges: playbackSafeAreaEdges)
                     .opacity(hdVisible ? 1 : 0.001).allowsHitTesting(false)
             }
             // 不再铺首帧图/封面临时顶替：出帧前就是纯黑，出帧即真画面（老板嫌「开头跳一下预览图」）
@@ -2339,8 +2334,6 @@ func ddWrite(_ s: String) {
 struct VideoSurface: UIViewRepresentable {
     let player: AVPlayer
     var fillWidth: Bool = true
-    /// 拉伸铺满不裁切：gravity 用 .resize（非等比拉满）。默认关。
-    var stretch: Bool = false
     /// 画面层第一次有帧可显示时回调（先按同向规则定好铺满方式再回调，不会先小后跳）
     var onReady: (() -> Void)? = nil
     var pictureInPicture: DYPictureInPicture? = nil
@@ -2350,7 +2343,6 @@ struct VideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerUIView {
         let v = PlayerUIView(player: player)
         v.fillWidth = fillWidth
-        v.stretch = stretch
         v.onReady = onReady
         // 初始用 fit；真正的铺满由 applyGravity 按「是否同向」决定（surface 首帧前隐藏，看不到这中间态）
         v.playerLayer.videoGravity = .resizeAspect
@@ -2361,7 +2353,6 @@ struct VideoSurface: UIViewRepresentable {
     func updateUIView(_ uiView: PlayerUIView, context: Context) {
         if uiView.detached == nil, uiView.playerLayer.player !== player { uiView.playerLayer.player = player; uiView.watchSize() }
         uiView.fillWidth = fillWidth
-        uiView.stretch = stretch
         uiView.onReady = onReady
         uiView.applyGravity()
         configurePictureInPicture(uiView)
@@ -2377,7 +2368,6 @@ struct VideoSurface: UIViewRepresentable {
 final class PlayerUIView: UIView {
     weak var pictureInPicture: DYPictureInPicture?
     var fillWidth = true
-    var stretch = false
     var onReady: (() -> Void)?
     private var readyObs: NSKeyValueObservation?
     /// 后台播放：进后台前把 player 从画面层摘下，系统才不会因「视频不可见」把声音一起停掉；回前台再挂回
@@ -2430,14 +2420,13 @@ final class PlayerUIView: UIView {
         guard let size = playerLayer.player?.currentItem?.presentationSize, size.width > 1, size.height > 1,
               bounds.width > 1, bounds.height > 1 else { return }
         let video = size.width / size.height, screen = bounds.width / bounds.height
-        // 「自动铺满宽度」只在视频和屏幕同向时铺满（竖屏看竖屏 / 横屏看横屏）；
-        // 竖屏看横屏保持完整画面，不裁掉两侧。
+        // 抖音同款比例判断（老板 12-01）：同向且视频比例 >= 屏幕比例才等比铺满（只裁左右、主体不裁、
+        // 顶部透明）；视频比屏幕瘦长 / 异向则保持完整画面。
         let sameOrientation = DYVideoFit.sameOrientation(videoAspect: video, screenAspect: screen)
         let crop = 1 - min(video, screen) / max(video, screen)
-        // 12-01 官方样式开关：.resizeAspectFill 等比铺满、裁掉边缘但主体不裁，顶部透明（抖音同款）。
-        // 关掉则按原规则：同向 fill、异向 fit。
-        let g: AVLayerVideoGravity = stretch ? .resizeAspectFill :
-            (DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: video, screenAspect: screen) == .aspectFill ? .resizeAspectFill : .resizeAspect)
+        let g: AVLayerVideoGravity =
+            DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: video, screenAspect: screen) == .aspectFill
+            ? .resizeAspectFill : .resizeAspect
         #if DEBUG
         if playerLayer.videoGravity != g {
             ddWrite("DDGRAVITY video=\(String(format: "%.2f", video)) screen=\(String(format: "%.2f", screen)) bounds=\(bounds.size) fill=\(fillWidth) same=\(sameOrientation) crop=\(String(format: "%.2f", crop)) -> \(g == .resizeAspectFill ? "FILL" : "FIT")")

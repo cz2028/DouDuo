@@ -9,14 +9,11 @@ import VLCKitSPM
 struct VLCPlayerSurface: UIViewRepresentable {
     let controller: VLCPlayerController
     var fillWidth: Bool = true
-    /// 拉伸铺满不裁切（非等比）。默认关。
-    var stretch: Bool = false
     var letterbox: UIColor? = nil
     func makeUIView(context: Context) -> VLCPlayerUIView {
         let v = VLCPlayerUIView()
         v.controller = controller
         v.fillWidth = fillWidth
-        v.stretch = stretch
         v.backgroundColor = letterbox ?? .black   // 视频留边纯黑（老板定）
         controller.boundSurface = v
         guard !controller.blocksSurfaceAttachment else { return v }
@@ -40,7 +37,6 @@ struct VLCPlayerSurface: UIViewRepresentable {
         }
         uiView.controller = controller
         uiView.fillWidth = fillWidth
-        uiView.stretch = stretch
         uiView.backgroundColor = letterbox ?? .black
         uiView.applyFill()   // videoSize 要播起来才有，靠 0.25s 刷新补上
     }
@@ -49,7 +45,6 @@ struct VLCPlayerSurface: UIViewRepresentable {
 final class VLCPlayerUIView: UIView {
     weak var controller: VLCPlayerController?
     var fillWidth = true
-    var stretch = false
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
@@ -69,16 +64,10 @@ final class VLCPlayerUIView: UIView {
         // VLC 按等比 fit 渲染（必有黑边）。把渲染层放大到「刚好铺满」即可：竖屏视频按宽度、横屏按高度，
         // 超出屏幕部分看不见（居中缩放，裁切对称）。
         let video = vs.width / vs.height, screen = bounds.width / bounds.height
-        // 12-01 官方样式开关：等比放大铺满、居中裁边（等同 AVPlayer 的 aspectFill），主体不裁、顶部透明。
-        let t: CATransform3D
-        if stretch {
-            let s = DYVideoFit.vlcCoverScale(videoAspect: video, screenAspect: screen)
-            t = CATransform3DMakeScale(s, s, 1)
-        } else {
-            // 只在视频和屏幕同向时放大：竖屏看竖屏铺满宽度、横屏看横屏铺满高度；竖屏看横屏保持原样
-            let s = DYVideoFit.vlcScale(fillWidth: fillWidth, videoAspect: video, screenAspect: screen)
-            t = CATransform3DMakeScale(s, s, 1)
-        }
+        // 抖音同款比例判断：同向且视频比例 >= 屏幕比例才等比放大铺满（只裁左右、主体不裁、顶部透明）。
+        // vlcScale 内部已用 DYVideoFit.presentation 做这个判断，返回 1 即保持完整画面。
+        let s = DYVideoFit.vlcScale(fillWidth: fillWidth, videoAspect: video, screenAspect: screen)
+        let t = CATransform3DMakeScale(s, s, 1)
         if !CATransform3DEqualToTransform(layer.transform, t) { layer.transform = t }
     }
 }

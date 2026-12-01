@@ -21,7 +21,6 @@ struct DYSettingsScreen: View {
     /// 视频上下留边透明度（12-01 老板：从已失效的评论透明度滑块挪过来）
     @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
-    @AppStorage(DYStretchFill.key) private var stretchFill = DYStretchFill.defaultValue
     // 播放
     @AppStorage(DYPlaybackQuality.storageKey) private var playQuality = DYPlaybackQuality.p720.rawValue
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
@@ -90,14 +89,10 @@ struct DYSettingsScreen: View {
                         Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
                     }
                     .accessibilityIdentifier("settings.glass.letterbox")
-                    row(.chrome) {
-                        Toggle("官方样式（铺满不裁主体）", isOn: $stretchFill)
-                    }
-                    .accessibilityIdentifier("settings.stretch.fill")
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("「官方样式」等比放大铺满整屏，裁掉两侧少量边缘但人脸和字幕不裁，顶部透明、底部控件高度不变（抖音同款）。完整画面留边透出同源模糊画面，100% 为毛玻璃、调低逐渐透出清晰画面（不增加播放器层）。关掉玻璃开关则留边纯黑。")
+                    Text("播放比例按视频与屏幕的实际比例自动判断（抖音同款）：比例刚好或偏大的视频自动铺满、顶部透明；比例不合适的保持完整画面。完整画面留边透出同源模糊画面，100% 为毛玻璃、调低逐渐透出清晰画面（不增加播放器层）。关掉玻璃开关则留边纯黑。")
                 }
 
                 Section {
