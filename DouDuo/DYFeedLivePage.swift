@@ -190,7 +190,7 @@ struct DYFeedLivePage: View {
                 let st = c.mediaPlayer.media?.statistics
                 let dec = Int(st?.decodedAudio ?? -1), played = Int(st?.playedAudioBuffers ?? -1), lost = Int(st?.lostAudioBuffers ?? -1)
                 let a = c.mediaPlayer.audio
-                let line = "dec=\(dec) played=\(played) lost=\(lost) track=\(c.mediaPlayer.currentAudioTrackIndex) vol=\(a?.volume ?? -9) mute=\(a?.isMuted == true ? 1 : 0) state=\(c.mediaPlayer.state.rawValue)"
+                let line = "dec=\(dec) played=\(played) lost=\(lost) tracks=\(c.mediaPlayer.audioTracks.count) vol=\(a?.volume ?? -9) mute=\(a?.isMuted == true ? 1 : 0) state=\(c.mediaPlayer.state.rawValue)"
                 let ms = Int((CACurrentMediaTime() - t0) * 1000)
                 if line != last { DYLiveModel.log("DDLIVEAUDIO \(tag) room=\(room.suffix(6)) +\(ms)ms \(line)"); last = line }
                 if firstPlayed == nil, played > 0 { firstPlayed = played }

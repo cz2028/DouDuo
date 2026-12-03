@@ -431,32 +431,29 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
     func reopenAudioOutput() {
         outputMuted = false
         restoreAudio = true
-        var track = mediaPlayer.currentAudioTrackIndex
-        if track < 0 {
-            for item in mediaPlayer.audioTrackIndexes {
-                let number = (item as? NSNumber)?.intValue ?? -1
-                if number >= 0 { track = Int32(number); break }
-            }
-        }
-        let before = track
-        let trackCount = mediaPlayer.audioTrackIndexes.count
-        guard track >= 0 else {
+        // VLCKit 4.0 重写了音轨 API：没有 currentAudioTrackIndex / audioTrackIndexes，
+        // 改成 audioTracks + deselectAllAudioTracks() / selectTrack(at:type:)。
+        // 语义照旧：先全部取消、下一轮再选回（逼 libvlc 重建 aout）。
+        // 选第 0 条而不是"原来那条"：4.0 的 VLCMediaPlayerTrack 只在公开头文件里前向声明，
+        // 拿不到 selected 状态；短视频本来就只有一条音轨，多音轨时第 0 条也是默认轨。
+        let trackCount = mediaPlayer.audioTracks.count
+        guard trackCount > 0 else {
             applyRestoredAudioIfNeeded()
             #if DEBUG
-            ddWrite("DDLIVE_TRACE audio-track before=\(before) count=\(trackCount) after=-1 mute=\(mediaPlayer.audio?.isMuted == true ? 1 : 0)")
+            ddWrite("DDLIVE_TRACE audio-track count=0 after=-1 mute=\(mediaPlayer.audio?.isMuted == true ? 1 : 0)")
             #endif
             return
         }
         audioReopenID &+= 1
         let token = audioReopenID
-        mediaPlayer.currentAudioTrackIndex = -1
+        mediaPlayer.deselectAllAudioTracks()
         Task { @MainActor in
             guard token == audioReopenID else { return }
-            mediaPlayer.currentAudioTrackIndex = track
+            mediaPlayer.selectTrack(at: 0, type: .audio)
             applyRestoredAudioIfNeeded()
             #if DEBUG
             let mute = mediaPlayer.audio?.isMuted == true
-            ddWrite("DDLIVE_TRACE audio-track before=\(before) count=\(trackCount) after=\(mediaPlayer.currentAudioTrackIndex) mute=\(mute ? 1 : 0)")
+            ddWrite("DDLIVE_TRACE audio-track count=\(trackCount) after=0 mute=\(mute ? 1 : 0)")
             #endif
         }
     }
@@ -652,7 +649,8 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         current = pos
         let wasPlaying = mediaPlayer.isPlaying
         if duration > 0 {
-            mediaPlayer.position = Float(max(0, min(1, pos / duration)))
+            // VLCKit 4.0 的 position 是 double（3.x 是 float），这里不要再套 Float()
+            mediaPlayer.position = max(0, min(1, pos / duration))
         } else {
             // 时长未知：用 VLC 的绝对时间跳转（毫秒）
             mediaPlayer.time = VLCTime(int: Int32(pos * 1000))
