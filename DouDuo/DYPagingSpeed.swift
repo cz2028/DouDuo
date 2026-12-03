@@ -238,6 +238,9 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         // 先记住被打断的收尾要去哪一页，再停动画
         dragBaseID = targetID ?? currentID()
         stop()
+        // 手指在滑：告知预热池这期间别建解码槽（抢 CPU 会让滑动顿）
+        DYPreloader.dragging = true
+        DYPreloader.dragStartedAt = CACurrentMediaTime()
         dragStartY = scrollView.contentOffset.y
         dragSamples.removeAll(keepingCapacity: true)
         recordSample(scrollView)
@@ -284,6 +287,13 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         original?.scrollViewDidEndDragging?(scrollView, willDecelerate: decelerate)
+        // 松手：解锁预加载。有收尾动画时等它走完（0.35s）再补建槽；
+        // 弹回原位（target == nil）没有动画，立刻补。
+        DYPreloader.dragging = false
+        let delay: TimeInterval = target == nil ? 0 : 0.35
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            Task { @MainActor in DYPreloader.resumeAfterDrag() }
+        }
         guard target != nil else { return }
         start = scrollView.contentOffset; startTime = CACurrentMediaTime()
         expected = start; jumpFixes = 0; earlyFired = false

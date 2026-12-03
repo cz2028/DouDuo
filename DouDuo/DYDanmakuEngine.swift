@@ -53,12 +53,14 @@ private struct DYFlying {
 /// 老板 12-03：从出场帧同步渲染挪到后台预渲染，修弹幕一卡一卡。
 private func ddRenderDanmakuBitmap(text: String) -> (CGImage, CGSize)? {
     let font = UIFont.systemFont(ofSize: DYDanmakuStyle.fontSize, weight: .semibold)
-    let shadow = NSShadow()
-    shadow.shadowColor = UIColor.black.withAlphaComponent(0.7)
-    shadow.shadowBlurRadius = 1.5
-    shadow.shadowOffset = CGSize(width: 0, height: 1)
+    // 官方 iOS 端的弹幕是「白字 + 黑描边」（二进制里就是两个可配项：danmaku_stroke_width_iOS /
+    // danmaku_stroke_alpha_iOS），不是投影。描边是纯填充绘制，比 NSShadow 的高斯模糊少一次
+    // 离屏渲染 —— 弹幕一多这条差别直接体现在主线程帧率上，而且文字边缘更锐利。
     let attrs: [NSAttributedString.Key: Any] = [
-        .font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.95), .shadow: shadow,
+        .font: font,
+        .foregroundColor: UIColor.white,
+        .strokeColor: UIColor.black.withAlphaComponent(0.55),
+        .strokeWidth: -4.0,   // 负值 = 填充 + 描边；单位是字号百分比，17pt × 4% ≈ 0.68pt
     ]
     let ns = text as NSString
     let size = ns.size(withAttributes: attrs)

@@ -1355,6 +1355,30 @@ final class DYPreloader {
     /// 再加就是纯烧内存 —— 屏幕外那几路什么都不做，却各自占着一条解码会话。
     private static let slotLimit = 2
 
+    /// 手指正在拖动（含甩动惯性）。
+    ///
+    /// 官方抖音二进制里的开关叫 `enable_preload_video_when_scroll_did_end`：**滑停才开始预加载**。
+    /// 原因很直接 —— 连滑时每一页都建一次 AVPlayerItem，解码会话刚起来就被下一页拆掉，
+    /// 抢的正是滑动动画要用的 CPU，体感就是「滑得快的时候一顿一顿」。
+    /// 这里做成「拖动期间只记账、不建槽、不取封面」，松手收尾动画走完再补建。
+    ///
+    /// 用时间戳兜底而不是纯 bool：手势被系统取消、或 delegate 没收到 end 回调时，
+    /// 也不能让预加载永久停摆（3 秒后自动失效）。
+    nonisolated(unsafe) static var dragging = false
+    nonisolated(unsafe) static var dragStartedAt: CFTimeInterval = 0
+
+    /// 拖动中是否可以跳过预加载（超过 3 秒视为陈旧标记，放行）
+    static var isDragHolding: Bool {
+        dragging && CACurrentMediaTime() - dragStartedAt < 3
+    }
+
+    /// 松手后补跑一次：收尾动画走完再建槽，别和动画抢主线程
+    @MainActor
+    static func resumeAfterDrag() {
+        liveRefs.removeAll { $0.value == nil }
+        for r in liveRefs { r.value?.reapply() }
+    }
+
     /// 日志里的「暖机条数」
     static var ahead: Int { slotLimit }
 
@@ -1423,6 +1447,16 @@ final class DYPreloader {
         if index > 0 { around.append(items[index - 1]) }
         around += targets
         window = Dictionary(around.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        // 手指还在滑：只记下位置就收工（`window` 已经更新，页面来 take 照样找得到条目）。
+        // 建 item、抢解码会话、预取封面全部推迟到滑停之后 —— 见 isDragHolding 的说明。
+        // 但「本地已缓存 = 可翻页」这一层仍然要标：它只读字典/文件是否存在，不建解码槽，
+        // 少了它快速连滑时会被分页器当成未就绪（体感是滑不动）。
+        if Self.isDragHolding {
+            markIfCached(items[index], localOnly: localOnly)
+            if index + 1 < items.count { markIfCached(items[index + 1], localOnly: localOnly) }
+            return
+        }
 
         // 1) 腾槽：没被页面领走、又不在目标集合里的，立刻卸 item 释放解码会话
         for s in slots where !s.handedOut {
@@ -1526,6 +1560,12 @@ final class DYPreloader {
         DispatchQueue.main.async { [weak self] in
             self?.update(last.items, current: last.index, localOnly: last.localOnly)
         }
+    }
+
+    /// 滑停后按最近一次的位置补建预热窗口（拖动期间 update 被跳过，这里补上）
+    private func reapply() {
+        guard let last, !disabled else { return }
+        update(last.items, current: last.index, localOnly: last.localOnly)
     }
 
     /// 这个播放器还能不能用：
