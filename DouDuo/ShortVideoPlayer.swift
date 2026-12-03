@@ -2248,6 +2248,10 @@ struct PlayerPage: View {
             savePosition(pos)
         }
         seamAudio.prepareForSeek()
+        // 借鉴上游 12-01「快进落点卡住」修复：立刻把下载的播放位置挪到落点。
+        // 原来要等时间观察者 0.25s 后才报，期间下载上限还按旧位置算，落点附近的数据被当成「超前」挂起
+        // → 拖完进度条要转一两秒。纯同步调用（唤醒挂起的下载请求），不加轮询、不加播放器层。
+        if playbackIsActive { DYStreamStore.shared.setPlayhead(id, pos) }
         let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
         player?.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak player] done in
             guard done else { return }

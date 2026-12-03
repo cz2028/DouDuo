@@ -2977,6 +2977,12 @@ enum DDChromeMode: String, CaseIterable, Identifiable {
     var hidesInfo: Bool { self == .minimal }
 }
 
+/// 左下文案区显隐（老板 12-03）：快捷按钮就地切换，不进设置页。
+enum DYCaptionVisibility {
+    static let key = "douyin_hide_caption_v1"
+    static let defaultValue = false
+}
+
 /// 当前安装的版本号与构建号，读自 Info.plist。
 enum DDAppVersion {
     static var display: String {
@@ -4150,6 +4156,8 @@ struct DYUpstreamVideoPage: View {
     @AppStorage("douyin_bg_play_v1") private var bgPlay = false
     /// 右侧功能栏（赞/评论/收藏/搜索/铺满）是否显示。默认开；关掉后画面更干净，常驻小眼睛按钮可切回。
     @AppStorage("douyin_action_rail_visible_v1") private var railVisible = true
+    /// 左下文案区（作者/时间/文案/音乐）是否隐藏。老板 12-03：快捷按钮切换，想纯看画面时用。
+    @AppStorage(DYCaptionVisibility.key) private var hideCaption = DYCaptionVisibility.defaultValue
     @State private var showCustomRate = false
     @AppStorage(DYPlaybackRates.customKey) private var customRateText = "1"
     /// 弹窗输入框临时值：不直接绑 @AppStorage，避免点确定时最后输入没同步回去被抹掉
@@ -4234,8 +4242,9 @@ struct DYUpstreamVideoPage: View {
                         // 11-27 老板要求：三个小按钮从作者名那行挪到文案/音乐下方，文案不再被挤窄；
                         // 整组撑满可用宽度，文案自适应视频宽（原来 HStack 并排把文案压到很窄）。
                         VStack(alignment: .leading, spacing: 8) {
-                            if !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
-                            auxControls(fg)
+                            if !hideCaption && (!chromeMode.hidesInfo || (isCurrent && peek.on)) { info(fg).transition(.opacity) }
+                            // 右侧有功能栏时按钮组留在左边，避免重叠；功能栏在左边时才贴右（右手持机）
+                            auxControls(fg, alignTrailing: edge == .leading)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if edge == .trailing { actionRail(fg, edge: edge) }
@@ -4252,7 +4261,7 @@ struct DYUpstreamVideoPage: View {
                 // 默认：左下信息 + 右侧按钮栏；三个小按钮挪到文案下方，文案自适应视频宽度
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 8) {
-                        info(fg)
+                        if !hideCaption { info(fg) }
                         auxControls(fg)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -4402,9 +4411,10 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
     }
 
-    /// 左下文案右侧的小控制区：倍速 + 显隐功能栏（静音时再加喇叭）。
-    /// 11-26 老板要求：原来那颗眼睛放在视频中间挡画面，挪到这里，和文案同一行。
-    private func auxControls(_ fg: Color) -> some View {
+    /// 小控制区：倍速 + 显隐功能栏 + 文案显隐（静音时再加喇叭）。
+    /// 11-26 老板要求：原来那颗眼睛放在视频中间挡画面，挪到这里。
+    /// 12-03 老板要求：按钮组贴右侧方便右手；alignTrailing=false 时留在左下（右侧有功能栏，避免重叠）。
+    private func auxControls(_ fg: Color, alignTrailing: Bool = true) -> some View {
         HStack(spacing: 8) {
             if muted {
                 Button {
@@ -4456,8 +4466,25 @@ struct DYUpstreamVideoPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(railVisible ? "隐藏右侧功能按钮" : "显示右侧功能按钮")
             .accessibilityIdentifier(railVisible ? "douyin.rail.hide" : "douyin.rail.restore")
+            // 老板 12-03：一键显隐左下文案区（作者/时间/文案/音乐），想纯看画面时用
+            Button {
+                hideCaption.toggle()
+                onToast?(hideCaption ? "文案已隐藏" : "文案已显示")
+            } label: {
+                Image(systemName: hideCaption ? "bubble.left" : "bubble.left.fill")
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(fg)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Circle())
+                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(hideCaption ? "显示文案" : "隐藏文案")
+            .accessibilityIdentifier(hideCaption ? "douyin.caption.show" : "douyin.caption.hide")
         }
-        .fixedSize()
+        // 老板 12-03：右手持机，按钮组贴右侧（原来固定贴左下）；右侧有功能栏时留在左下
+        .frame(maxWidth: .infinity, alignment: alignTrailing ? .trailing : .leading)
+        .padding(.trailing, alignTrailing && hSize == .compact ? 6 : 0)
         .padding(.bottom, 2)
     }
 
@@ -4748,6 +4775,8 @@ struct DYClassicVideoPage: View {
         bridge?.$authorFollowStates.eraseToAnyPublisher() ?? Just([:]).eraseToAnyPublisher()
     }
     @Environment(\.ddScale) private var ui
+    /// 左下文案区显隐（老板 12-03）：与推荐/关注流共用同一个开关
+    @AppStorage(DYCaptionVisibility.key) private var hideCaption = DYCaptionVisibility.defaultValue
     @AppStorage("douyin_autoplay_v1") private var autoNext = false
     @State private var showShare = false
     @State private var showOptions = false
@@ -4829,10 +4858,31 @@ struct DYClassicVideoPage: View {
             }
 
             if !cleanScreen && !inlineCommentVisible {
-                info(fg)
-                    .padding(.horizontal, chromeSidePadding)
-                    .padding(contentInsets)
-                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16))
+                if hideCaption {
+                    // 文案隐藏时仍留一颗小按钮在右下，随时恢复（右手持机）
+                    Button {
+                        hideCaption = false
+                        onToast?("文案已显示")
+                    } label: {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(fg)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Circle())
+                            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("显示文案")
+                    .accessibilityIdentifier("douyin.caption.show")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, chromeSidePadding + railWidth + 6)
+                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset))
+                } else {
+                    info(fg)
+                        .padding(.horizontal, chromeSidePadding)
+                        .padding(contentInsets)
+                        .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16))
+                }
             }
         }
         .overlay(alignment: .trailing) {
