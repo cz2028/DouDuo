@@ -16,6 +16,15 @@ final class DYSeenHistory: @unchecked Sendable {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
 
+    /// 最近排进推荐列表的 id（独立于「看过的」开关，专门治重复推荐）。
+    /// 只留最近 300 条：抖音接口本身会回退老内容，短期反复出现的才需要挡；
+    /// 太久之前的允许再次出现，免得推荐池被挡空。
+    private static let recommendedCap = 300
+    private var recOrder: [String] = []
+    private var recSet: Set<String> = []
+    private var recDirty = false
+    private var recSaveScheduled = false
+
     private let lock = NSLock()
     private var scope = ""
     private var order: [String] = []
@@ -43,12 +52,18 @@ final class DYSeenHistory: @unchecked Sendable {
         let s = Self.currentScope()
         guard s != scope else { return }
         if dirty { writeNow() }
+        if recDirty { writeRecommendedNow() }
         scope = s
         let f = Self.dir.appendingPathComponent(s + ".txt")
         let ids = (try? String(contentsOf: f, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
         order = Array(ids.suffix(Self.cap))
         set = Set(order)
         dirty = false
+        let rf = Self.dir.appendingPathComponent("recent-" + s + ".txt")
+        let recent = (try? String(contentsOf: rf, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
+        recOrder = Array(recent.suffix(Self.recommendedCap))
+        recSet = Set(recOrder)
+        recDirty = false
     }
 
     /// 划到一条就记下
@@ -73,6 +88,52 @@ final class DYSeenHistory: @unchecked Sendable {
         return set.contains(id)
     }
 
+    /// 一条视频被排进推荐列表（不是「看过」）就记一笔，供新拉到的推荐去重。
+    func markRecommended(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        ensureScope()
+        var changed = false
+        for id in ids where !id.isEmpty {
+            guard recSet.insert(id).inserted else { continue }
+            recOrder.append(id)
+            changed = true
+        }
+        guard changed else { return }
+        if recOrder.count > Self.recommendedCap {
+            let drop = recOrder.count - Self.recommendedCap
+            for old in recOrder.prefix(drop) { recSet.remove(old) }
+            recOrder.removeFirst(drop)
+        }
+        recDirty = true
+        scheduleRecommendedSave()
+    }
+
+    /// 最近 300 条里是不是出现过（冷启动也会读本地文件，重启后仍然生效）
+    func wasRecommended(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        ensureScope()
+        return recSet.contains(id)
+    }
+
+    private func scheduleRecommendedSave() {
+        guard !recSaveScheduled else { return }
+        recSaveScheduled = true
+        io.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            self.recSaveScheduled = false
+            if self.recDirty { self.writeRecommendedNow() }
+        }
+    }
+
+    /// 调用方持有锁
+    private func writeRecommendedNow() {
+        let f = Self.dir.appendingPathComponent("recent-" + scope + ".txt")
+        try? recOrder.joined(separator: "\n").write(to: f, atomically: true, encoding: .utf8)
+        recDirty = false
+    }
+
     var count: Int {
         lock.lock(); defer { lock.unlock() }
         ensureScope()
@@ -83,7 +144,9 @@ final class DYSeenHistory: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         ensureScope()
         order = []; set = []; dirty = true
+        recOrder = []; recSet = []; recDirty = true
         writeNow()
+        writeRecommendedNow()
     }
 
     /// 写盘合并：2 秒内多次划动只写一次

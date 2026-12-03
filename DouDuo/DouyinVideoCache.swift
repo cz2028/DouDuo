@@ -19,13 +19,26 @@ struct DYFeedSession: Codable {
               session.items.contains(where: { $0.id == session.currentID }) else { return nil }
         return session
     }
+    /// 会话快照最多存多少条：items 无上限增长时，一次刷 500 条后的全量 JSON 编码 + 原子写盘
+    /// 在后台也要几十毫秒，启动还要全量解码，长会话越用越卡。留最近 200 条足够恢复现场。
+    private static let snapshotCap = 200
+
+    /// 只保留最近的条目 + 当前条；进度字典同步裁剪，避免键无界增长。
+    private func trimmed() -> DYFeedSession {
+        guard items.count > Self.snapshotCap else { return self }
+        var keep = Set(items.suffix(Self.snapshotCap).map(\.id))
+        keep.insert(currentID)
+        return DYFeedSession(items: items.filter { keep.contains($0.id) }, currentID: currentID,
+                             positions: positions.filter { keep.contains($0.key) })
+    }
+
     /// 切条时会高频调用（刷视频每一条都触发）。整个 items 的 JSON 编码 + 原子写盘放到后台串行队列，
     /// 绝不占主线程起播那一帧；连续调用按「最后一次」合并（防抖），避免刷得快时排队写一串全量快照。
     /// DYAweme 是 Sendable，跨队列持有安全。
     func save() {
         guard items.contains(where: { $0.id == currentID }) else { return }
         Self.writeQueue.async {
-            Self.pendingSession = self
+            Self.pendingSession = self.trimmed()
             // 队列串行：只保留最后一次提交，前面排队的直接跳过编码
             guard !Self.writeScheduled else { return }
             Self.writeScheduled = true

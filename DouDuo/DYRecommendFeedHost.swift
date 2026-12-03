@@ -374,7 +374,9 @@ extension DYRecommendFeedHost {
         // 后面只剩 3 条以内时节流缩到 1.5 秒：「不再推荐看过的」会筛掉近一半新推的，快划时 4 秒节流跟不上，
         // 新条到了才开始预热，划到时只缓冲了 1 秒多（11-24 真机：一页 3 条筛掉 2 条后紧接着就划到了）
         let left = feed.items.count - i - 1
-        if left < want, !feed.loading, Date().timeIntervalSince(lastFeedPull) > (left <= 3 ? 1.5 : 4) {
+        // 刚撞上「整页都是重复」就冷却 10 秒，别每 1.5 秒把同几页再拉一遍（重复 + 卡顿）
+        if left < want, !feed.loading, Date() > feed.duplicateCooldownUntil,
+           Date().timeIntervalSince(lastFeedPull) > (left <= 3 ? 1.5 : 4) {
             lastFeedPull = Date()
             Task {
                 await feed.loadMore(bridge)
@@ -391,7 +393,8 @@ extension DYRecommendFeedHost {
     /// 以前只有「换条」时才补拉，列表就一条时根本换不了条 → 永远划不动（老板 11-21 真机：拉推荐网络失败后卡在一条上）。
     /// 由签名就绪和定时器触发；有在拉的、离线模式、刷新中都不动。
     func refillIfStuck(reason: String) {
-        guard initialized, !refreshing, !feed.offlinePlayback, !feed.loading else { return }
+        guard initialized, !refreshing, !feed.offlinePlayback, !feed.loading,
+              Date() > feed.duplicateCooldownUntil else { return }
         let i = currentIndex ?? -1
         guard feed.items.count - i - 1 < 2, Date().timeIntervalSince(lastFeedPull) > 2 else { return }
         lastFeedPull = Date()
@@ -467,7 +470,7 @@ extension DYRecommendFeedHost {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false; feed.endRefreshingToast(); focusCurrent() }
-        guard let replacement = try? await feed.prepareRefresh(bridge), !feed.offlinePlayback else { return }
+        guard let replacement = try? await feed.prepareRefresh(bridge, forceRefresh: true), !feed.offlinePlayback else { return }
         guard !replacement.items.isEmpty else {
             showToast(replacement.error ?? "暂时没有新的推荐，已保留当前视频")
             DYLiveModel.log("DDREFRESH failed kept=\(currentID ?? "-")")

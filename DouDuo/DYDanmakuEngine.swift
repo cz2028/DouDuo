@@ -406,8 +406,12 @@ final class DYDanmakuEngineView: UIView {
     private let imageQueue = DispatchQueue(label: "dd.danmaku.bitmap", qos: .utility)
     private var rendering = Set<String>()   // 正在后台渲染的 id，防重复派发
     private func prewarmBitmaps() {
-        // 只预热 cursor 之后紧邻的一批（弹幕按时间排序，这些最先出场），不铺开到全队列省内存。
-        let end = min(queue.count, cursor + 48)
+        // 机器已经热了就别再往后台塞位图渲染：后台抢 CPU + 回主线程写缓存会反过来卡住播放帧。
+        if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return }
+        // 只预热 cursor 之后紧邻的一批（弹幕按时间排序，这些最先出场）。
+        // 原来一次 48 条：一批 30 秒的弹幕到位时会连续排好几组 48 条渲染，
+        // 回主线程一次性写几百个位图，正好卡在滑动/起播那一帧；降到 16 条更平滑。
+        let end = min(queue.count, cursor + 16)
         let pending = (cursor..<end).compactMap { i -> DYDanmaku? in
             let d = queue[i]
             return images[d.id] == nil && !rendering.contains(d.id) ? d : nil

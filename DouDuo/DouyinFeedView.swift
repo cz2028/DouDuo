@@ -542,7 +542,15 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         throw lastErr
     }
 
-    private var refreshIndex = 1
+    /// 推荐分页游标（跨启动保留）。
+    /// 以前写死每次启动从 1 开始，第一页固定发 pull_type=0（= 重新拉置顶推荐），
+    /// 所以每重装 / 重启一次都会看到同一批视频，官方不会这样。
+    /// 现在持久化递增，冷启动接着上一轮往下翻；只有用户主动「刷新」才强制 pull_type=0。
+    private var refreshIndex: Int = {
+        let k = "douyin_feed_refresh_index_v1"
+        let v = UserDefaults.standard.integer(forKey: k)
+        return v > 1 ? v : 1
+    }()
     /// 首次安装时间要固定：以前每次请求都用「现在-15分钟」，服务端会当成刚装的新设备，推荐偏冷启动内容
     static let installTime: Int = {
         let k = "douyin_install_time_v1"
@@ -592,8 +600,12 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     })();
     """
 
-    func fetchFeed() async throws -> (items: [DYAweme], hasMore: Bool) {
+    func fetchFeed(forceRefresh: Bool = false) async throws -> (items: [DYAweme], hasMore: Bool) {
+        // 主动刷新恢复成服务端验证过的组合 refresh_index=2 / pull_type=0；
+        // 之后的翻页从这个序号继续递增，不破坏正常分页。
+        if forceRefresh { refreshIndex = 1 }
         refreshIndex += 1
+        UserDefaults.standard.set(refreshIndex, forKey: "douyin_feed_refresh_index_v1")
         #if DEBUG
         // 复现「开 App 时拉推荐失败」：前 N 次直接当网络失败（DOUDUO_FAIL_FEED=N）
         if let n = ProcessInfo.processInfo.environment["DOUDUO_FAIL_FEED"].flatMap(Int.init), refreshIndex <= n + 1 {
@@ -601,8 +613,11 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
             throw DYError.blocked("HTTP -1")
         }
         #endif
+        // pull_type=0 是「重新拉首页」，服务端会给同一批置顶推荐；正常翻页一律用 2 往下接。
+        // 只有用户主动点刷新才用 0，保证「刷新」真的换一批，同时不污染后续翻页游标。
+        let pull = forceRefresh || refreshIndex <= 2 ? "0" : "2"
         let args: [String: Any] = ["refresh": String(refreshIndex), "install": String(Self.installTime),
-                                   "pull": refreshIndex <= 2 ? "0" : "2"]
+                                   "pull": pull]
         let p = try JSONDecoder().decode(DYFeedPage.self, from: try await call(Self.tabFeedJS, args: args))
         DYLiveModel.log("DDFEED idx=\(refreshIndex) \(p.diag ?? "-") more=\(p.hasMore) msg=\(p.msg ?? "-")")
         if let mix = p.mix { DYLiveModel.log("DDFEEDMIX idx=\(refreshIndex) \(mix)") }
@@ -1649,10 +1664,11 @@ final class DYFeedModel: ObservableObject {
 
     /// 看过的不再推荐（开关「不再推荐看过的视频」，App 启动时注入 DYSeenHistory；脚本测试里默认什么都没看过）
     nonisolated(unsafe) static var isSeen: (String) -> Bool = { _ in false }
-    /// 新拉到的推荐：去掉看过的（只用于刚从接口拿回来的，不动已经排进列表 / 正在播的）
-    func unseen(_ fresh: [DYAweme]) -> [DYAweme] {
-        let kept = fresh.filter { !Self.isSeen($0.id) }
-        if kept.count < fresh.count { DYLiveModel.log("DDSEEN skip=\(fresh.count - kept.count)/\(fresh.count)") }
+    /// 新拉到的推荐：去掉看过的 + 最近 300 条已经排进过列表的（不受「看过的」开关影响）。
+    /// allowRecent = 列表快空时放开最近去重，宁可重复也不能没得刷。
+    func unseen(_ fresh: [DYAweme], allowRecent: Bool = false) -> [DYAweme] {
+        let kept = fresh.filter { !Self.isSeen($0.id) && (allowRecent || !DYSeenHistory.shared.wasRecommended($0.id)) }
+        if kept.count < fresh.count { DYLiveModel.log("DDSEEN skip=\(fresh.count - kept.count)/\(fresh.count) allowRecent=\(allowRecent)") }
         return kept
     }
 
@@ -1714,7 +1730,9 @@ final class DYFeedModel: ObservableObject {
         guard let r = targetRatio else {
             // 关掉固定比例：按推荐原顺序放
             let n = min(maxN, pool.count)
-            items.append(contentsOf: pool.prefix(n))
+            let placed = Array(pool.prefix(n))
+            items.append(contentsOf: placed)
+            DYSeenHistory.shared.markRecommended(placed.map(\.id))
             pool.removeFirst(n)
             return n
         }
@@ -1732,6 +1750,7 @@ final class DYFeedModel: ObservableObject {
             guard let i = idx else { break }
             let a = pool.remove(at: i)
             items.append(a)
+            DYSeenHistory.shared.markRecommended([a.id])
             if r > 0 { mixCredit = (mixCredit + r - (Self.isPortrait(a) ? 1 : 0)).clamped(-1, 1) }
             n += 1
         }
@@ -1768,7 +1787,11 @@ final class DYFeedModel: ObservableObject {
         }
     }
 
-    func loadMore(_ bridge: DouyinBridge) async {
+    /// 连续两页全是重复内容时的冷却截止点：防止「列表不够 → 拉 8 页重复 → 还是不够 → 1.5 秒后再拉 8 页」
+    /// 这种空转（重复推荐 + 卡顿的直接来源）。有新视频进列表就立刻解除。
+    var duplicateCooldownUntil: Date = .distantPast
+
+    func loadMore(_ bridge: DouyinBridge, forceRefresh: Bool = false) async {
         guard !offlinePlayback else { return }
         #if DEBUG
         if ProcessInfo.processInfo.environment["DOUDUO_HASHTAG_FIXTURE"] == "1" {
@@ -1788,12 +1811,28 @@ final class DYFeedModel: ObservableObject {
         var added = fill(want)
         do {
             var pages = 0
+            var duplicatePages = 0
             while added < want && pages < 8 && (hasMore || items.isEmpty) {
-                let r = try await bridge.fetchFeed()
+                let r = try await bridge.fetchFeed(forceRefresh: forceRefresh && pages == 0)
                 guard !Task.isCancelled, !offlinePlayback, epoch == offlineEpoch else { return }
                 pages += 1
                 let seen = Set(items.map(\.id)).union(pool.map(\.id))
-                let fresh = unseen(allowedRecommendations(r.items)).filter { a in !seen.contains(a.id) && (a.play != nil || !a.images.isEmpty || a.live != nil) }
+                // 列表已经快空了就放开「最近推荐过」的过滤，宁可重复也不能没得刷；
+                // 正常情况按最近 300 条去重，哪怕用户关了「不再推荐看过的视频」也不会反复刷到同一条。
+                let allowRecent = items.count < 4
+                let fresh = unseen(allowedRecommendations(r.items), allowRecent: allowRecent)
+                    .filter { a in !seen.contains(a.id) && (a.play != nil || !a.images.isEmpty || a.live != nil) }
+                if fresh.isEmpty {
+                    duplicatePages += 1
+                    // 服务端在回退同一批：别连拉 8 页白耗流量和 CPU，停手冷却后再试
+                    if duplicatePages >= 2 {
+                        duplicateCooldownUntil = Date().addingTimeInterval(10)
+                        break
+                    }
+                } else {
+                    duplicatePages = 0
+                    duplicateCooldownUntil = .distantPast
+                }
                 // 账号里已点赞/已收藏的，进页面就是选中态
                 for a in fresh {
                     if a.userDigged == 1 { liked.insert(a.id) }
@@ -1820,7 +1859,7 @@ final class DYFeedModel: ObservableObject {
         }
     }
 
-    func reset() { items = []; hasMore = true; error = nil; pool = []; mixCredit = 1 - Self.portraitTarget }
+    func reset() { items = []; hasMore = true; error = nil; pool = []; mixCredit = 1 - Self.portraitTarget; duplicateCooldownUntil = .distantPast }
 }
 
 private struct DYFeedHostFrameKey: PreferenceKey {
@@ -6554,13 +6593,13 @@ extension DYFeedModel {
 extension DYFeedModel {
     /// Prepare separately so an empty, failed or cancelled request cannot erase playback.
     /// Callers hold their refresh guard while waiting for existing prefetch work.
-    func prepareRefresh(_ bridge: DouyinBridge, excludingCurrentItems: Bool = true) async throws -> DYFeedModel {
+    func prepareRefresh(_ bridge: DouyinBridge, excludingCurrentItems: Bool = true, forceRefresh: Bool = false) async throws -> DYFeedModel {
         while excludingCurrentItems, loading { try await Task.sleep(for: .milliseconds(100)) }
         try Task.checkCancellation()
         let previous = Set(items.map(\.id))
         let replacement = DYFeedModel(defaults: defaults)
         replacement.screenWide = screenWide
-        await replacement.loadMore(bridge)
+        await replacement.loadMore(bridge, forceRefresh: forceRefresh)
         try Task.checkCancellation()
         if excludingCurrentItems {
             replacement.items.removeAll { previous.contains($0.id) }
@@ -6574,6 +6613,7 @@ extension DYFeedModel {
         reset()
         items = replacement.items
         pool = replacement.pool
+        duplicateCooldownUntil = .distantPast
         liked.formUnion(replacement.liked)
         collected.formUnion(replacement.collected)
     }
