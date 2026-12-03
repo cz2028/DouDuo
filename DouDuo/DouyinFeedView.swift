@@ -4416,6 +4416,28 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
     }
 
+    /// 自绘横屏图标：横向圆角矩形 + 右上旋转箭头。
+    /// 不用 SF Symbol——"rectangle.landscape.fill" 在 iOS 中不存在，会渲染成空白（按钮能点但看不见）。
+    private struct DYLandscapeGlyph: View {
+        let tint: Color
+        var body: some View {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .stroke(tint, lineWidth: 1.8)
+                    .frame(width: 20, height: 13)
+                // 右上角的旋转小箭头，纯 Path 绘制
+                Path { p in
+                    p.move(to: CGPoint(x: 14.5, y: 1))
+                    p.addLine(to: CGPoint(x: 20, y: 1))
+                    p.addLine(to: CGPoint(x: 20, y: 6.5))
+                }
+                .stroke(tint, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                .frame(width: 22, height: 14)
+            }
+            .frame(width: 34, height: 34)
+        }
+    }
+
     /// 小控制区：倍速 + 显隐功能栏 + 文案显隐（静音时再加喇叭）。
     /// 11-26 老板要求：原来那颗眼睛放在视频中间挡画面，挪到这里。
     /// 12-03 老板要求：按钮组贴右侧方便右手；alignTrailing=false 时留在左下（右侧有功能栏，避免重叠）。
@@ -4503,10 +4525,10 @@ struct DYUpstreamVideoPage: View {
                     onToast?("横屏播放 · 再点返回竖屏")
                 }
             } label: {
-                Image(systemName: "rectangle.landscape.fill")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(landscapeFill ? theme.status.warning.color(for: scheme) : fg)
-                    .frame(width: 34, height: 34)
+                // 12-03 修复：原来的 SF Symbol "rectangle.landscape.fill" 在 iOS 里根本不存在，
+                // Image(systemName:) 会渲染成空白——按钮还在、点得到，但完全看不见。
+                // 改成自绘横屏图标，不依赖任何系统符号名，任何版本都可见。
+                DYLandscapeGlyph(tint: landscapeFill ? theme.status.warning.color(for: scheme) : fg)
                     .contentShape(Circle())
                     .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
             }
