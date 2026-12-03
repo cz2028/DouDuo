@@ -94,7 +94,12 @@ final class DYFeedLiveWarm {
         muteKeeper?.cancel(); muteKeeper = nil
         let hasFrame = h.controller.videoSize.width > 0
         let st = h.controller.mediaPlayer.media?.statistics
-        DYLiveModel.log("DDLIVEWARM audio-at-take dec=\(st?.decodedAudio ?? -1) played=\(st?.playedAudioBuffers ?? -1) lost=\(st?.lostAudioBuffers ?? -1) tracks=\(h.controller.mediaPlayer.audioTracks.count) video=\(st?.decodedVideo ?? -1)")
+        // VLCKit 4.0 的 statistics 是 uint64_t，"没有 statistics"用 -1 表示，所以走 map
+        let dec = st.map { Int($0.decodedAudio) } ?? -1
+        let aPlayed = st.map { Int($0.playedAudioBuffers) } ?? -1
+        let aLost = st.map { Int($0.lostAudioBuffers) } ?? -1
+        let decV = st.map { Int($0.decodedVideo) } ?? -1
+        DYLiveModel.log("DDLIVEWARM audio-at-take dec=\(dec) played=\(aPlayed) lost=\(aLost) tracks=\(h.controller.mediaPlayer.audioTracks.count) video=\(decV)")
         DYLiveModel.log("DDLIVEWARM take room=\(roomID.suffix(6)) warmed=\(Int((CACurrentMediaTime() - startedAt) * 1000))ms frame=\(hasFrame) vol=\(h.controller.mediaPlayer.audio?.volume ?? -9) mute=\(h.controller.mediaPlayer.audio?.isMuted == true)")
         return h
     }

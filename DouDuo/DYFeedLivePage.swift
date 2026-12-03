@@ -188,7 +188,11 @@ struct DYFeedLivePage: View {
             for _ in 0..<30 {
                 guard let c else { return }
                 let st = c.mediaPlayer.media?.statistics
-                let dec = Int(st?.decodedAudio ?? -1), played = Int(st?.playedAudioBuffers ?? -1), lost = Int(st?.lostAudioBuffers ?? -1)
+                // VLCKit 4.0 的 statistics 字段是 uint64_t（3.x 是 int），不能再写 `?? -1`；
+                // 用 map 保住「没有 statistics 时记 -1」的日志语义
+                let dec = st.map { Int($0.decodedAudio) } ?? -1
+                let played = st.map { Int($0.playedAudioBuffers) } ?? -1
+                let lost = st.map { Int($0.lostAudioBuffers) } ?? -1
                 let a = c.mediaPlayer.audio
                 let line = "dec=\(dec) played=\(played) lost=\(lost) tracks=\(c.mediaPlayer.audioTracks.count) vol=\(a?.volume ?? -9) mute=\(a?.isMuted == true ? 1 : 0) state=\(c.mediaPlayer.state.rawValue)"
                 let ms = Int((CACurrentMediaTime() - t0) * 1000)
