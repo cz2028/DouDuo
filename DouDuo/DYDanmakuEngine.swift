@@ -69,7 +69,8 @@ private func ddRenderDanmakuBitmap(text: String) -> (CGImage, CGSize)? {
     let img = UIGraphicsImageRenderer(size: box, format: fmt).image { _ in
         ns.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
     }
-    return (img.cgImage, box)
+    guard let cg = img.cgImage else { return nil }
+    return (cg, box)
 }
 
 final class DYDanmakuEngineView: UIView {
