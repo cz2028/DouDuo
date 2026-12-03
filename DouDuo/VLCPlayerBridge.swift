@@ -9,11 +9,14 @@ import VLCKitSPM
 struct VLCPlayerSurface: UIViewRepresentable {
     let controller: VLCPlayerController
     var fillWidth: Bool = true
+    /// 强制等比放大铺满（只给留边模糊背景层用）：忽略同向判断，始终 cover。
+    var forceFill: Bool = false
     var letterbox: UIColor? = nil
     func makeUIView(context: Context) -> VLCPlayerUIView {
         let v = VLCPlayerUIView()
         v.controller = controller
         v.fillWidth = fillWidth
+        v.forceFill = forceFill
         v.backgroundColor = letterbox ?? .black   // 视频留边纯黑（老板定）
         controller.boundSurface = v
         guard !controller.blocksSurfaceAttachment else { return v }
@@ -37,6 +40,7 @@ struct VLCPlayerSurface: UIViewRepresentable {
         }
         uiView.controller = controller
         uiView.fillWidth = fillWidth
+        uiView.forceFill = forceFill
         uiView.backgroundColor = letterbox ?? .black
         uiView.applyFill()   // videoSize 要播起来才有，靠 0.25s 刷新补上
     }
@@ -45,6 +49,7 @@ struct VLCPlayerSurface: UIViewRepresentable {
 final class VLCPlayerUIView: UIView {
     weak var controller: VLCPlayerController?
     var fillWidth = true
+    var forceFill = false
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
@@ -66,7 +71,10 @@ final class VLCPlayerUIView: UIView {
         let video = vs.width / vs.height, screen = bounds.width / bounds.height
         // 抖音同款比例判断：同向且视频比例 >= 屏幕比例才等比放大铺满（只裁左右、主体不裁、顶部透明）。
         // vlcScale 内部已用 DYVideoFit.presentation 做这个判断，返回 1 即保持完整画面。
-        let s = DYVideoFit.vlcScale(fillWidth: fillWidth, videoAspect: video, screenAspect: screen)
+        // 留边模糊背景层 forceFill=true：忽略同向判断，等比放大到盖满（等同 .resizeAspectFill），
+        // 保证 blur 取到画面而非黑边；只影响背景，不增加播放器层。
+        let s = forceFill ? CGFloat(max(screen / video, video / screen))
+                          : DYVideoFit.vlcScale(fillWidth: fillWidth, videoAspect: video, screenAspect: screen)
         let t = CATransform3DMakeScale(s, s, 1)
         if !CATransform3DEqualToTransform(layer.transform, t) { layer.transform = t }
     }

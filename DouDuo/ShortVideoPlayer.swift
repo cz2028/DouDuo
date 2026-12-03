@@ -676,12 +676,15 @@ struct PlayerPage: View {
                 // 100% = 现状毛玻璃（blur26 + 暗化 0.20）；0% = 模糊与暗化都归零，露出铺满的清晰画面。
                 ZStack {
                     if let vlc {
-                        VLCPlayerSurface(controller: vlc, fillWidth: true)
+                        VLCPlayerSurface(controller: vlc, fillWidth: true, forceFill: true)
                     } else if let player {
-                        VideoSurface(player: player, fillWidth: true)
+                        VideoSurface(player: player, fillWidth: true, forceFill: true)
                     }
                 }
                 .ignoresSafeArea(edges: playbackSafeAreaEdges)
+                // 老板 12-03：横屏视频竖屏看时，这层必须用 .resizeAspectFill 强制铺满——
+                // 否则它自己也按「异向不铺满」留黑边，blur 黑色还是黑，留边就成了死黑。
+                // 只影响背景模糊层，不动主画面；等比裁边、主体不裁，不增加播放器层。
                 .blur(radius: CGFloat(DYLetterboxOpacity.maxBlur * letterboxOpacity))
                 .overlay(Color.black.opacity(DYLetterboxOpacity.maxDim * letterboxOpacity))
                 .allowsHitTesting(false)
@@ -2338,6 +2341,9 @@ func ddWrite(_ s: String) {
 struct VideoSurface: UIViewRepresentable {
     let player: AVPlayer
     var fillWidth: Bool = true
+    /// 强制等比铺满（只给留边模糊背景层用）：忽略同向判断，始终 .resizeAspectFill，
+    /// 保证 blur 取到的是画面而不是黑边。主画面层保持 false。
+    var forceFill: Bool = false
     /// 画面层第一次有帧可显示时回调（先按同向规则定好铺满方式再回调，不会先小后跳）
     var onReady: (() -> Void)? = nil
     var pictureInPicture: DYPictureInPicture? = nil
@@ -2347,6 +2353,7 @@ struct VideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerUIView {
         let v = PlayerUIView(player: player)
         v.fillWidth = fillWidth
+        v.forceFill = forceFill
         v.onReady = onReady
         // 初始用 fit；真正的铺满由 applyGravity 按「是否同向」决定（surface 首帧前隐藏，看不到这中间态）
         v.playerLayer.videoGravity = .resizeAspect
@@ -2357,6 +2364,7 @@ struct VideoSurface: UIViewRepresentable {
     func updateUIView(_ uiView: PlayerUIView, context: Context) {
         if uiView.detached == nil, uiView.playerLayer.player !== player { uiView.playerLayer.player = player; uiView.watchSize() }
         uiView.fillWidth = fillWidth
+        uiView.forceFill = forceFill
         uiView.onReady = onReady
         uiView.applyGravity()
         configurePictureInPicture(uiView)
@@ -2372,6 +2380,7 @@ struct VideoSurface: UIViewRepresentable {
 final class PlayerUIView: UIView {
     weak var pictureInPicture: DYPictureInPicture?
     var fillWidth = true
+    var forceFill = false
     var onReady: (() -> Void)?
     private var readyObs: NSKeyValueObservation?
     /// 后台播放：进后台前把 player 从画面层摘下，系统才不会因「视频不可见」把声音一起停掉；回前台再挂回
@@ -2429,7 +2438,7 @@ final class PlayerUIView: UIView {
         let sameOrientation = DYVideoFit.sameOrientation(videoAspect: video, screenAspect: screen)
         let crop = 1 - min(video, screen) / max(video, screen)
         let g: AVLayerVideoGravity =
-            DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: video, screenAspect: screen) == .aspectFill
+            (forceFill || DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: video, screenAspect: screen) == .aspectFill)
             ? .resizeAspectFill : .resizeAspect
         #if DEBUG
         if playerLayer.videoGravity != g {
