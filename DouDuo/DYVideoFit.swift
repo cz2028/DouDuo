@@ -126,6 +126,13 @@ enum DYGlassLetterbox {
     static let defaultValue = true
 }
 
+/// 横屏视频满屏播放（老板 12-03）：横屏视频竖屏看时强制等比铺满整屏、不留黑边。
+/// 代价是左右裁切较多（横屏塞竖屏），默认关；只对横屏视频生效，竖屏视频行为不变。
+enum DYLandscapeFill {
+    static let key = "douyin_landscape_fill_v1"
+    static let defaultValue = false
+}
+
 /// 上下留边透明度（老板 12-01：把已失效的评论透明度滑块挪到这里）。
 /// 与全局「透明度」语义一致：100% = 不透明（现状毛玻璃），0% = 完全透出铺满的清晰画面。
 /// 只调模糊半径和暗化强度，复用同一层铺满播放器，不增加额外层。

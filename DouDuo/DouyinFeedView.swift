@@ -4158,6 +4158,8 @@ struct DYUpstreamVideoPage: View {
     @AppStorage("douyin_action_rail_visible_v1") private var railVisible = true
     /// 左下文案区（作者/时间/文案/音乐）是否隐藏。老板 12-03：快捷按钮切换，想纯看画面时用。
     @AppStorage(DYCaptionVisibility.key) private var hideCaption = DYCaptionVisibility.defaultValue
+    /// 横屏视频满屏播放（老板 12-03）：开了横屏视频竖屏看时强制铺满、不留黑边（左右裁切）。默认关。
+    @AppStorage(DYLandscapeFill.key) private var landscapeFill = DYLandscapeFill.defaultValue
     @State private var showCustomRate = false
     @AppStorage(DYPlaybackRates.customKey) private var customRateText = "1"
     /// 弹窗输入框临时值：不直接绑 @AppStorage，避免点确定时最后输入没同步回去被抹掉
@@ -4484,6 +4486,23 @@ struct DYUpstreamVideoPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(hideCaption ? "显示文案" : "隐藏文案")
             .accessibilityIdentifier(hideCaption ? "douyin.caption.show" : "douyin.caption.hide")
+            // 老板 12-03：横屏视频满屏播放——只对横屏视频显示，开了强制铺满、不留黑边（左右裁切）
+            if item.width > 0, item.height > 0, item.width > item.height {
+                Button {
+                    landscapeFill.toggle()
+                    onToast?(landscapeFill ? "横屏视频：满屏播放" : "横屏视频：完整画面")
+                } label: {
+                    Image(systemName: landscapeFill ? "rectangle.landscape.fill" : "rectangle.landscape")
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(landscapeFill ? theme.status.warning.color(for: scheme) : fg)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Circle())
+                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(landscapeFill ? "横屏视频完整画面" : "横屏视频满屏播放")
+                .accessibilityIdentifier(landscapeFill ? "douyin.landscape.fill.off" : "douyin.landscape.fill.on")
+            }
         }
         // 老板 12-03：右手持机，按钮组贴右侧（原来固定贴左下）；右侧有功能栏时留在左下
         .frame(maxWidth: .infinity, alignment: alignTrailing ? .trailing : .leading)

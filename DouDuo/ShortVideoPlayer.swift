@@ -506,6 +506,8 @@ struct PlayerPage: View {
     @AppStorage("douyin_muted_v1") private var muted = false
     /// 完整画面模式上下留边的玻璃质感（模糊同源画面）：默认开，可在设置关。
     @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
+    /// 横屏视频满屏播放：横屏视频竖屏看时强制等比铺满、不留黑边（代价是左右裁切）。默认关。
+    @AppStorage(DYLandscapeFill.key) private var landscapeFill = DYLandscapeFill.defaultValue
     /// 上下留边透明度：100% 毛玻璃，0% 透出铺满清晰画面（复用同一层，不多建播放器）。
     @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
     @Environment(\.ddScale) private var ui
@@ -602,10 +604,15 @@ struct PlayerPage: View {
     private var showsVideoAboveComments: Bool { isActive && commentVideoFrame != nil }
 
     private var fillsVideoPlane: Bool { fillWidth && !showsVideoAboveComments }
+    /// 横屏视频满屏：开关开 + 当前是横屏视频（videoAspect>1）时，主画面强制等比铺满。
+    /// 竖屏视频不受影响（本来就按原规则），评论小窗也不动。
+    private var forceFillMain: Bool { landscapeFill && videoAspect > 1 && !showsVideoAboveComments }
     /// 画面是否真的有留边（需要玻璃底）：按视频与屏幕的实际比例判断（抖音同款）。
     /// 比例合适（同向且视频不比屏幕瘦）时铺满、无留边；否则保持完整画面、留边。
+    /// 横屏满屏开关打开时横屏视频已强制铺满，无留边，不建玻璃层。
     /// 屏幕尺寸用主屏纵横比近似即可，不受分栏/折叠的精确几何影响。
     private var hasLetterbox: Bool {
+        if forceFillMain { return false }
         let screen = UIScreen.main.bounds
         let screenAspect = screen.width / max(1, screen.height)
         return DYVideoFit.presentation(fillWidth: fillsVideoPlane,
@@ -1060,12 +1067,12 @@ struct PlayerPage: View {
         ZStack {
             if let vlc {
                 // 画面铺到屏幕边缘（状态栏/底部安全区也盖住）：跟抖音原生一样，不留上下黑边
-                VLCPlayerSurface(controller: vlc, fillWidth: fillsVideoPlane).ignoresSafeArea(edges: playbackSafeAreaEdges)
+                VLCPlayerSurface(controller: vlc, fillWidth: fillsVideoPlane, forceFill: forceFillMain).ignoresSafeArea(edges: playbackSafeAreaEdges)
             } else if let player {
                 // 画面层真正有帧可显示（isReadyForDisplay）就撤掉封面：预加载 / 本地缓存的视频滑过来就是真画面，
                 // 不再「先闪一下封面再播」
                 ZStack {
-                    VideoSurface(player: player, fillWidth: fillsVideoPlane, onReady: { if !firstFrame { firstFrame = true }; DYReadiness.mark(id) },
+                    VideoSurface(player: player, fillWidth: fillsVideoPlane, forceFill: forceFillMain, onReady: { if !firstFrame { firstFrame = true }; DYReadiness.mark(id) },
                                  pictureInPicture: pictureInPicture,
                                  pictureInPictureEnabled: DYAutoPiP.shortVideoWantsAutomaticPiP(
                                      preference: autoPiP, cleanScreen: cleanScreen, isActive: isActive),
@@ -1080,7 +1087,7 @@ struct PlayerPage: View {
                     // 头部缓存接在线流：新播放器先叠在上面亮相（已缓冲、时间点对齐），再撤掉旧的，
                     // 避免换 AVPlayerLayer 的 player 时断帧
                     if let np = nextPlayer {
-                        VideoSurface(player: np, fillWidth: fillsVideoPlane)
+                        VideoSurface(player: np, fillWidth: fillsVideoPlane, forceFill: forceFillMain)
                             .ignoresSafeArea(edges: playbackSafeAreaEdges)
                             .opacity(nextOpacity)
                             .allowsHitTesting(false)
@@ -1091,7 +1098,7 @@ struct PlayerPage: View {
             }
             if vlc == nil, let hd = hdPlayer {
                 // 0.001 而不是 0：完全透明的层可能不出画面，换上来时会黑一下
-                VideoSurface(player: hd, fillWidth: fillsVideoPlane).ignoresSafeArea(edges: playbackSafeAreaEdges)
+                VideoSurface(player: hd, fillWidth: fillsVideoPlane, forceFill: forceFillMain).ignoresSafeArea(edges: playbackSafeAreaEdges)
                     .opacity(hdVisible ? 1 : 0.001).allowsHitTesting(false)
             }
             // 不再铺首帧图/封面临时顶替：出帧前就是纯黑，出帧即真画面（老板嫌「开头跳一下预览图」）
