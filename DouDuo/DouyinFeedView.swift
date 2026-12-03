@@ -4486,14 +4486,14 @@ struct DYUpstreamVideoPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(hideCaption ? "显示文案" : "隐藏文案")
             .accessibilityIdentifier(hideCaption ? "douyin.caption.show" : "douyin.caption.hide")
-            // 老板 12-03：横屏视频满屏播放——常驻显示。
-            // 不能用 feed 的 item.width/height 判断横屏：抖音把横屏画面塞进竖屏画布时这两个值是竖屏的，
-            // 会导致按钮被藏掉。播放器侧用解码后的 videoAspect 判断（>1 即横屏），竖屏视频点它无副作用。
+            // 老板 12-03：横屏视频满屏播放——无条件常驻显示，和文案按钮一样。
+            // 图标一律用实心 rectangle.landscape.fill（空心框在背景上几乎看不见，被误认成没有按钮）：
+            // 未开=白色、开了=黄色高亮。播放器侧用解码后的 videoAspect 判断（>1 即横屏），竖屏视频点它无副作用。
             Button {
                 landscapeFill.toggle()
                 onToast?(landscapeFill ? "横屏视频：满屏播放" : "横屏视频：完整画面")
             } label: {
-                Image(systemName: landscapeFill ? "rectangle.landscape.fill" : "rectangle.landscape")
+                Image(systemName: "rectangle.landscape.fill")
                     .font(.system(size: 16, weight: .regular))
                     .foregroundStyle(landscapeFill ? theme.status.warning.color(for: scheme) : fg)
                     .frame(width: 34, height: 34)
