@@ -678,7 +678,9 @@ struct PlayerPage: View {
             // 默认铺满模式根本不建这一层（零开销），不做任何逐帧像素回读，模糊交给 GPU 合成。
             // 老板 11-30：取消可调透明度——为支持「0% 透出清晰底」曾多挂一层 VideoSurface
             // （独立 AVPlayerLayer，多一份内存与逐帧合成）。固定单层毛玻璃更省资源。
-            if glassLetterbox && hasLetterbox && isActive && firstFrame && !showsVideoAboveComments {
+            // 老板 12-03：横屏视频（videoAspect>1）竖屏看时上下留边要纯黑，不要毛玻璃——玻璃放大画面不好看。
+            // 竖屏视频的留边仍按开关走玻璃。横屏满屏开关打开时 hasLetterbox 已为 false，这里也不会建层。
+            if glassLetterbox && hasLetterbox && videoAspect <= 1 && isActive && firstFrame && !showsVideoAboveComments {
                 // 老板 12-01：透明度只调模糊/暗化强度，不增减层。
                 // 100% = 现状毛玻璃（blur26 + 暗化 0.20）；0% = 模糊与暗化都归零，露出铺满的清晰画面。
                 ZStack {
