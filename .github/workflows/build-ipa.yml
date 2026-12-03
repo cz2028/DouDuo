@@ -1,7 +1,7 @@
 name: Build DouDuo unsigned IPA
 
 # 放到 fork 仓库的 .github/workflows/build-ipa.yml
-# 触发后约 10-20 分钟出包（VLCKit 下载约 1GB 占大头）
+# 触发后约 10-20 分钟出包（VLCKit 下载约 627MB 占大头）
 
 on:
   workflow_dispatch:          # 手动点 Run workflow
@@ -24,7 +24,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
 
-      - name: 下载 VLCKit 二进制（约 1GB）
+      - name: 下载 VLCKit 二进制（约 627MB）
         run: |
           chmod +x scripts/fetch-vlckit.sh
           ./scripts/fetch-vlckit.sh

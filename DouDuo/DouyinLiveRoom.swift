@@ -508,12 +508,13 @@ final class DYLiveModel: ObservableObject {
     private func playbackState() -> DYLivePlaybackGate.PlayerState {
         guard vlc.mediaPlayer.media != nil else { return .empty }
         switch vlc.mediaPlayer.state {
-        case .opening, .esAdded: return .opening
-        case .buffering: return .buffering
+        // VLCKit 4.0 重写了状态枚举：没有 Buffering / ESAdded / Ended，新增 Paused / Stopping / NothingSpecial。
+        // 直播流不会"播完"，所以 stopped 一律按"已停"上报，不需要区分。
+        case .nothingSpecial, .opening: return .opening
         case .playing: return .playing
         case .paused: return .paused
-        case .stopped: return .stopped
-        case .ended, .error: return .failed
+        case .stopping, .stopped: return .stopped
+        case .error: return .failed
         @unknown default: return .failed
         }
     }

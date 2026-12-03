@@ -1,1 +1,1 @@
-@_exported import MobileVLCKit
+@_exported import VLCKit

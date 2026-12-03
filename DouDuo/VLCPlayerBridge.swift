@@ -97,6 +97,8 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
     var onError: (() -> Void)?
     private var seekTarget: Double?       // seek 后短暂屏蔽回调防抖
     private var lastReported: Double = 0  // 上次回调值，防回退抖动
+    /// 4.0 没有 .ended，「播完」由 stopped + 进度贴片尾推断出来；同一段播放只上报一次 onEnd
+    private var endReported = false
     private var pendingURL: URL?          // 等 drawable 就绪再 play
     private var pendingAutoplay = false
     /// 前台静音偏好。换媒体时音轨可能还没出现，play 时再写一次。
@@ -298,14 +300,20 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         if handoffInFlight || interruptionRebuild { return }
         callbackEpoch.bump()
         let epoch = callbackEpoch.current
+        // VLCKit 4.0 的 initWithURL: 标了 nullable → Swift 里返回 Optional（3.x 是非空）。
+        // 构造失败要当场退出，否则后面 media.addOption / mediaPlayer.media 全是空操作。
+        guard let media = VLCMedia(url: url) else {
+            DYLiveModel.log("DDVLC media 构造失败 host=\(url.host ?? "-")")
+            onError?()
+            return
+        }
         pendingStartEpoch = nil
         replayIfStopped = nil
         pendingOwned = replacementOwner.map { VLCReplacement(url: url, headers: headers, cachingMs: cachingMs, token: $0) }
         // 状态仍是 stopped/ended/error 时，同步 play 会打在还没拆完的旧输入上。
         // 这次启动只认自己的 epoch 和换流 token，不靠 isPlaying 还保持为 true。
-        let deferStart = autoplay && [.stopped, .ended, .error].contains(mediaPlayer.state)
+        let deferStart = autoplay && [.stopped, .error].contains(mediaPlayer.state)
         if deferStart { pendingStartEpoch = epoch }
-        let media = VLCMedia(url: url)
         // 抖音 CDN 不带浏览器 UA + Referer 会 403
         if let ua = headers["User-Agent"] { media.addOption(":http-user-agent=\(ua)") }
         if let ref = headers["Referer"] { media.addOption(":http-referrer=\(ref)") }
@@ -315,7 +323,7 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         media.addOption(":network-caching=\(cachingMs)")
         media.addOption(":live-caching=\(cachingMs)")
         // 换视频必须清掉上个流的进度/尺寸，否则单调防抖会把新流前几十秒都吞掉。
-        lastReported = 0; seekTarget = nil; current = 0; duration = 0; videoSize = .zero
+        lastReported = 0; seekTarget = nil; current = 0; duration = 0; videoSize = .zero; endReported = false
         mediaPlayer.media = media
         pendingURL = url
         pendingAutoplay = autoplay
@@ -472,14 +480,23 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
     private func gateState() -> DYLivePlaybackGate.PlayerState {
         guard mediaPlayer.media != nil else { return .empty }
         switch mediaPlayer.state {
-        case .opening, .esAdded: return .opening
-        case .buffering: return .buffering
+        // VLCKit 4.0 没有 Buffering / ESAdded：缓冲阶段归到 opening（门控只关心"还没出画面"）
+        case .nothingSpecial, .opening: return .opening
         case .playing: return .playing
         case .paused: return .paused
-        case .stopped: return .stopped
-        case .ended, .error: return .failed
+        // .stopping 是 4.0 新增的异步过渡态；和随后的 .stopped 一起按"已停"上报，避免状态来回跳
+        case .stopping, .stopped: return reachedEnd ? .failed : .stopped
+        case .error: return .failed
         @unknown default: return .failed
         }
+    }
+
+    /// VLCKit 4.0 把 Ended 合进了 Stopped：正常播完和被主动停止都落到 `.stopped`。
+    /// 用「进度是否贴到片尾」把两者分开（差 1.5s 内算播完）。
+    /// 3.x 那个独立的 `.ended` 已经不存在，所有判断"播完"的地方都走这里。
+    private var reachedEnd: Bool {
+        guard duration > 1, current.isFinite else { return false }
+        return current >= duration - 1.5
     }
 
     private func beginStop() {
@@ -490,7 +507,7 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         pendingURL = nil
         pendingAutoplay = false
         isPlaying = false
-        let idle = mediaPlayer.media == nil || [.stopped, .ended].contains(mediaPlayer.state)
+        let idle = mediaPlayer.media == nil || mediaPlayer.state == .stopped
         if idle {
             stopInFlight = false
             finishStopAndReplace()
@@ -552,9 +569,9 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         guard let job = replayIfStopped else { return }
         let kind: DYLivePlaybackGate.LateStopKind
         switch mediaPlayer.state {
-        case .stopped: kind = .stopped
+        // 4.0 没有 .ended：按进度判断是"播完"还是"被停"
+        case .stopped: kind = reachedEnd ? .ended : .stopped
         case .error: kind = .error
-        case .ended: kind = .ended
         default:
             replayIfStopped = nil
             return
@@ -707,34 +724,47 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         onVideoSize?(next)
     }
 
-    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
-        let source = aNotification.object as AnyObject?
-        guard activePlayer.accepts(source) else {
-            noteStaleCallback()
-            return
-        }
+    nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
+        // 4.0 的 stateChanged 不再携带通知对象，拿不到「是哪个播放器发出来的」。
+        // 来源隔离改由两件事保证：换播放器时旧实例的 delegate 一律置 nil（retire / installFreshPlayer），
+        // 加上这里和 Task 内的两次 epoch 校验。
         let epoch = callbackEpoch.current
-        let weakSource = VLCWeakBox(source)   // 同上：不让主线程任务成为播放器最后的持有者
         Task { @MainActor in
-            guard epoch == callbackEpoch.current, activePlayer.accepts(weakSource.object) else { return }
-            let state = mediaPlayer.state
+            guard epoch == callbackEpoch.current, mediaPlayer != nil else { return }
+            let state = newState
             switch state {
-            case .opening, .buffering:
+            case .nothingSpecial, .opening:
+                // 4.0 把 Buffering 并进了 opening 阶段（细粒度缓冲看 mediaPlayerBufferingChanged）
                 replayIfStopped = nil
                 pendingOwned = nil
             case .playing:
                 replayIfStopped = nil
                 pendingOwned = nil
                 isPlaying = true
+                // 4.0 没有 ESAdded 了：音轨/视频轨就绪后的恢复改在 .playing 和每帧 timeChanged 里做
                 applyRestoredAudioIfNeeded()
                 publishAcceptedVideoSize(epoch: epoch)
             case .paused:
                 isPlaying = false
-            case .ended:
+            case .stopping:
+                // 4.0 新增的异步停止态：流正在拆，结算等 .stopped
                 isPlaying = false
-                replayIfStopped = nil
-                pendingOwned = nil
-                onEnd?()
+            case .stopped:
+                isPlaying = false
+                if reachedEnd, !stopInFlight, replacement == nil, !interruptionRebuild {
+                    // 4.0 没有 .ended 了：进度已经贴到片尾的 stopped 就是「播完了」
+                    replayIfStopped = nil
+                    pendingOwned = nil
+                    if !endReported { endReported = true; onEnd?() }
+                } else if interruptionRebuild {
+                    Task { @MainActor in installFreshPlayer() }
+                } else if stopInFlight || replacement != nil {
+                    finishStopAndReplace()
+                } else if pendingStartEpoch != nil {
+                    break
+                } else {
+                    replayStoppedMediaIfNeeded()
+                }
             case .error:
                 isPlaying = false
                 if stopInFlight || replacement != nil {
@@ -746,21 +776,7 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
                 } else {
                     onError?()
                 }
-            case .stopped:
-                isPlaying = false
-                if interruptionRebuild {
-                    Task { @MainActor in installFreshPlayer() }
-                } else if stopInFlight || replacement != nil {
-                    finishStopAndReplace()
-                } else if pendingStartEpoch != nil {
-                    break
-                } else {
-                    replayStoppedMediaIfNeeded()
-                }
-            case .esAdded:
-                applyRestoredAudioIfNeeded()
-                publishAcceptedVideoSize(epoch: epoch)
-            default:
+            @unknown default:
                 break
             }
             #if DEBUG

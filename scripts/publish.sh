@@ -30,7 +30,7 @@ step "检查环境"
 [[ $(git branch --show-current) == main ]] || die "只能在 main 上发版（当前 $(git branch --show-current)）"
 [[ -z $(git status --porcelain --untracked-files=no) ]] || die "工作区有未提交改动"
 [[ -f $NOTES ]] || die "缺发行说明 $NOTES"
-[[ -d Vendor/VLCKit/VLCKit-all.xcframework ]] || die "缺 Vendor/VLCKit（./scripts/fetch-vlckit.sh 或从主干克隆）"
+[[ -d Vendor/VLCKit/VLCKit.xcframework ]] || die "缺 Vendor/VLCKit（./scripts/fetch-vlckit.sh 或从主干克隆）"
 [[ -f $GITEE_TOKEN_FILE ]] || die "缺 Gitee token：$GITEE_TOKEN_FILE"
 gh auth status >/dev/null 2>&1 || die "gh 未登录"
 for c in xcodegen xcodebuild node python3; do command -v $c >/dev/null || die "缺 $c"; done
