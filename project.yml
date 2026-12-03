@@ -9,8 +9,8 @@ packages:
     path: Vendor/VLCKit
 settings:
   base:
-    MARKETING_VERSION: 1.9.21
-    CURRENT_PROJECT_VERSION: "167"
+    MARKETING_VERSION: 1.9.22
+    CURRENT_PROJECT_VERSION: "168"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
 targets:

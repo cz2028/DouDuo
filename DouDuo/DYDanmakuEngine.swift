@@ -49,6 +49,29 @@ private struct DYFlying {
     func tailX(at t: Double) -> CGFloat { x(at: t) + width }
 }
 
+/// 弹幕位图渲染：文字测量 + 带阴影绘制，纯函数无共享状态，可在后台线程调用。
+/// 老板 12-03：从出场帧同步渲染挪到后台预渲染，修弹幕一卡一卡。
+private func ddRenderDanmakuBitmap(text: String) -> (CGImage, CGSize)? {
+    let font = UIFont.systemFont(ofSize: DYDanmakuStyle.fontSize, weight: .semibold)
+    let shadow = NSShadow()
+    shadow.shadowColor = UIColor.black.withAlphaComponent(0.7)
+    shadow.shadowBlurRadius = 1.5
+    shadow.shadowOffset = CGSize(width: 0, height: 1)
+    let attrs: [NSAttributedString.Key: Any] = [
+        .font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.95), .shadow: shadow,
+    ]
+    let ns = text as NSString
+    let size = ns.size(withAttributes: attrs)
+    let pad: CGFloat = 3
+    let box = CGSize(width: ceil(size.width) + pad * 2, height: ceil(size.height) + pad * 2)
+    let fmt = UIGraphicsImageRendererFormat.preferred()
+    fmt.opaque = false
+    let img = UIGraphicsImageRenderer(size: box, format: fmt).image { _ in
+        ns.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
+    }
+    return (img.cgImage, box)
+}
+
 final class DYDanmakuEngineView: UIView {
     private let clip = CALayer()
     private var queue: [DYDanmaku] = []        // 已拉到的全部弹幕（按 offset 排序）；跳回前面时从这里重排
@@ -167,6 +190,8 @@ final class DYDanmakuEngineView: UIView {
             }
             cursor = max(0, cursor - dropCount)
         }
+        // 老板 12-03：新弹幕到位就后台预渲染位图，出场帧不再同步绘制（修一卡一卡）
+        prewarmBitmaps()
     }
 
     /// 跳转/重新开始：清屏，从 t 往后排
@@ -355,34 +380,56 @@ final class DYDanmakuEngineView: UIView {
 
     private func image(for d: DYDanmaku) -> CGImage? {
         if let i = images[d.id] { return i }
-        // 之前满 800 就全清，导致主线程一次性重做几百条的文本测量+阴影位图渲染（尖峰卡顿）。
-        // 改为只淘汰最早的一半，平滑回收；在屏弹幕的 layer 已持有 CGImage，淘汰不影响显示。
+        // 出场帧兜底：预渲染通常已完成；这里只处理「刚 out 队还没渲染完」的极少数情况。
+        guard let (cg, box) = ddRenderDanmakuBitmap(text: d.text) else { return nil }
+        store(cg, box, for: d.id)
+        return cg
+    }
+
+    /// 主线程写入缓存（含淘汰）。后台渲染完回主线程调这个，字典只在主线程读写，无数据竞争。
+    private func store(_ cg: CGImage, _ box: CGSize, for id: String) {
+        // 满 800 只淘汰最早的一半，平滑回收；在屏 layer 已持有 CGImage，淘汰不影响显示。
         if images.count > 800 {
             let drop = min(400, imageOrder.count)
             for k in imageOrder.prefix(drop) { images.removeValue(forKey: k); sizes.removeValue(forKey: k) }
             imageOrder.removeFirst(drop)
         }
-        let font = UIFont.systemFont(ofSize: DYDanmakuStyle.fontSize, weight: .semibold)
-        let shadow = NSShadow()
-        shadow.shadowColor = UIColor.black.withAlphaComponent(0.7)
-        shadow.shadowBlurRadius = 1.5
-        shadow.shadowOffset = CGSize(width: 0, height: 1)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.95), .shadow: shadow,
-        ]
-        let text = d.text as NSString
-        let size = text.size(withAttributes: attrs)
-        let pad: CGFloat = 3
-        let box = CGSize(width: ceil(size.width) + pad * 2, height: ceil(size.height) + pad * 2)
-        let fmt = UIGraphicsImageRendererFormat.preferred()
-        fmt.opaque = false
-        let img = UIGraphicsImageRenderer(size: box, format: fmt).image { _ in
-            text.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
+        images[id] = cg
+        sizes[id] = box
+        imageOrder.append(id)
+    }
+
+    /// 弹幕并入队列后，提前把即将出场的一批位图在后台渲染好。
+    /// 老板 12-03：出场帧同步渲染「文字测量+阴影位图」阻塞主线程，弹幕一卡一卡。
+    /// 后台渲染完回主线程写缓存，出场帧只读命中，不再阻塞。
+    private let imageQueue = DispatchQueue(label: "dd.danmaku.bitmap", qos: .utility)
+    private var rendering = Set<String>()   // 正在后台渲染的 id，防重复派发
+    private func prewarmBitmaps() {
+        // 只预热 cursor 之后紧邻的一批（弹幕按时间排序，这些最先出场），不铺开到全队列省内存。
+        let end = min(queue.count, cursor + 48)
+        let pending = (cursor..<end).compactMap { i -> DYDanmaku? in
+            let d = queue[i]
+            return images[d.id] == nil && !rendering.contains(d.id) ? d : nil
         }
-        images[d.id] = img.cgImage
-        sizes[d.id] = box
-        imageOrder.append(d.id)
-        return img.cgImage
+        guard !pending.isEmpty else { return }
+        for d in pending { rendering.insert(d.id) }
+        // 只传文本（String 值类型），不捕获 self / DYDanmaku 对象
+        let texts = pending.map { ($0.id, $0.text) }
+        imageQueue.async { [weak self] in
+            var results: [(String, CGImage, CGSize)] = []
+            results.reserveCapacity(texts.count)
+            for (id, text) in texts {
+                guard let (cg, box) = ddRenderDanmakuBitmap(text: text) else { continue }
+                results.append((id, cg, box))
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                for (id, cg, box) in results {
+                    self.rendering.remove(id)
+                    if self.images[id] == nil { self.store(cg, box, for: id) }
+                }
+            }
+        }
     }
 }
 

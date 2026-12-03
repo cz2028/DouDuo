@@ -36,6 +36,13 @@ final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
         DDPlayback.shared.resumeAll()
     }
 
+    /// 横屏播放器浮层的方向锁（老板 12-03）：锁定时只给横屏，其余跟随系统。
+    /// 必须走这里，SwiftUI App 没有可 override 的 rootVC supportedInterfaceOrientations。
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        DYOrientationLock.currentMask
+    }
+
     #if DEBUG
     private let _launch = DDLaunch.t0
     #endif

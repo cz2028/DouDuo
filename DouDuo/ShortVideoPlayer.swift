@@ -604,9 +604,14 @@ struct PlayerPage: View {
     private var showsVideoAboveComments: Bool { isActive && commentVideoFrame != nil }
 
     private var fillsVideoPlane: Bool { fillWidth && !showsVideoAboveComments }
-    /// 横屏视频满屏：开关开 + 当前是横屏视频（videoAspect>1）时，主画面强制等比铺满。
-    /// 竖屏视频不受影响（本来就按原规则），评论小窗也不动。
-    private var forceFillMain: Bool { landscapeFill && videoAspect > 1 && !showsVideoAboveComments }
+    /// 横屏播放模式：开关开时主画面强制等比铺满。
+    /// 横屏锁生效（DYOrientationLock.isLocked）时不看 feed 的 videoAspect——那个字段在抖音把横屏画面
+    /// 塞进竖屏画布时是竖屏值，不可靠；锁横屏后用户明确要铺满，直接 forceFill。
+    /// 仅在普通竖屏模式（开关开但没锁方向）时才用 videoAspect>1 兜底，评论小窗不动。
+    private var forceFillMain: Bool {
+        guard landscapeFill, !showsVideoAboveComments else { return false }
+        return DYOrientationLock.isLocked || videoAspect > 1
+    }
     /// 画面是否真的有留边（需要玻璃底）：按视频与屏幕的实际比例判断（抖音同款）。
     /// 比例合适（同向且视频不比屏幕瘦）时铺满、无留边；否则保持完整画面、留边。
     /// 横屏满屏开关打开时横屏视频已强制铺满，无留边，不建玻璃层。

@@ -4486,12 +4486,22 @@ struct DYUpstreamVideoPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(hideCaption ? "显示文案" : "隐藏文案")
             .accessibilityIdentifier(hideCaption ? "douyin.caption.show" : "douyin.caption.hide")
-            // 老板 12-03：横屏视频满屏播放——无条件常驻显示，和文案按钮一样。
-            // 图标一律用实心 rectangle.landscape.fill（空心框在背景上几乎看不见，被误认成没有按钮）：
-            // 未开=白色、开了=黄色高亮。播放器侧用解码后的 videoAspect 判断（>1 即横屏），竖屏视频点它无副作用。
+            // 老板 12-03：横屏播放——点一下锁横屏（官方那样整个界面转过去、视频铺满），再点回竖屏。
+            // 常驻实心图标（空心框在背景上几乎看不见）；未开=白色、开了=黄色高亮。
             Button {
-                landscapeFill.toggle()
-                onToast?(landscapeFill ? "横屏视频：满屏播放" : "横屏视频：完整画面")
+                if landscapeFill {
+                    // 退出横屏：解锁回竖屏 + 关铺满
+                    DYOrientationLock.shared.unlock()
+                    landscapeFill = false
+                    onToast?("已回到竖屏")
+                } else {
+                    // 进入横屏：无条件锁方向 + 开铺满。
+                    // 不能用 item.width/height 判断横屏（抖音把横屏画面塞进竖屏画布时这俩是竖屏值），
+                    // 点这颗按钮就是明确要横屏；竖屏视频进横屏后播放器按 aspectFit 居中，与官方一致。
+                    landscapeFill = true
+                    DYOrientationLock.shared.lockLandscape()
+                    onToast?("横屏播放 · 再点返回竖屏")
+                }
             } label: {
                 Image(systemName: "rectangle.landscape.fill")
                     .font(.system(size: 16, weight: .regular))
