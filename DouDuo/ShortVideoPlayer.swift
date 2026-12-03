@@ -983,7 +983,8 @@ struct PlayerPage: View {
         .onChange(of: muted) { _, m in
             guard isActive else { return }
             seamAudio.setMuted(m)
-            vlc?.mediaPlayer.audio?.isMuted = m
+            // 两个都要写：outputMuted 是 VLC 音轨重开/换媒体时的恢复值，只写 audio.isMuted 会被覆盖回去
+            if let v = vlc { v.outputMuted = m; v.mediaPlayer.audio?.isMuted = m }
         }
         // 设置里改播放速度 = 明确要这个速度：撤掉本条的长按锁定，当前视频立刻生效
         .onChange(of: playbackRate) { _, newRate in
@@ -1021,6 +1022,7 @@ struct PlayerPage: View {
             if active && (userPaused || !canControlPlayback) { return }
             if let v = vlc {
                 if active {
+                    v.outputMuted = muted
                     v.mediaPlayer.audio?.isMuted = muted
                     v.resume()
                     isPlaying = true
@@ -1955,6 +1957,7 @@ struct PlayerPage: View {
         if let v = vlc {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: DYLaunchMute.sessionOptions)
             try? AVAudioSession.sharedInstance().setActive(true)
+            v.outputMuted = muted
             v.mediaPlayer.audio?.isMuted = muted
             v.resume(); isPlaying = true
             watchVLC(v)
@@ -2012,6 +2015,12 @@ struct PlayerPage: View {
         vlc = v
         vlcURL = source
         isPlaying = canControlPlayback && !userPaused
+        // 12-03 修复：VLC 兜底这条路径原来没应用用户静音偏好。
+        // VLCPlayerController.outputMuted 默认 false，play() 时直接写 audio.isMuted=false →
+        // 静音状态下切到走软解的视频会出声，而走 AVPlayer 的视频是静音的，表现为「有的有声音有的没有」。
+        // onChange(of: muted) 只在开关变化时才写 VLC，冷启动就静音时根本不会触发。
+        v.outputMuted = muted
+        v.mediaPlayer.audio?.isMuted = muted
         if offlineContext != nil {
             v.onError = { [weak v] in
                 guard let v else { return }
