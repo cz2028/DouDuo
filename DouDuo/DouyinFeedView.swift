@@ -4237,17 +4237,20 @@ struct DYUpstreamVideoPage: View {
             } else if chromeMode.usesRail {
                 // 简洁 / 极简：整组按钮跟着系统侧栏边缘走（PR #12）
                 DYAdaptiveActionRail { edge in
-                    HStack(alignment: .bottom, spacing: 12) {
-                        if edge == .leading { actionRail(fg, edge: edge) }
-                        // 11-27 老板要求：三个小按钮从作者名那行挪到文案/音乐下方，文案不再被挤窄；
-                        // 整组撑满可用宽度，文案自适应视频宽（原来 HStack 并排把文案压到很窄）。
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !hideCaption && (!chromeMode.hidesInfo || (isCurrent && peek.on)) { info(fg).transition(.opacity) }
-                            // 右侧有功能栏时按钮组留在左边，避免重叠；功能栏在左边时才贴右（右手持机）
-                            auxControls(fg, alignTrailing: edge == .leading)
+                    ZStack(alignment: .bottomTrailing) {
+                        HStack(alignment: .bottom, spacing: 12) {
+                            if edge == .leading { actionRail(fg, edge: edge) }
+                            VStack(alignment: .leading, spacing: 8) {
+                                if !hideCaption && (!chromeMode.hidesInfo || (isCurrent && peek.on)) { info(fg).transition(.opacity) }
+                                // 占位保持文案原位置；实际按钮组用 overlay 叠到右下角（右手持机）
+                                Color.clear.frame(height: 34).allowsHitTesting(false)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if edge == .trailing { actionRail(fg, edge: edge) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if edge == .trailing { actionRail(fg, edge: edge) }
+                        // 老板 12-03：辅助按钮组挪到右下角——功能栏「更多」下方、进度条上方那块空白，
+                        // 贴屏幕右缘而非被功能栏挤到左下；垂直位置和原来一致（HStack 底线）。
+                        auxControls(fg, alignTrailing: true)
                     }
                     .padding(.horizontal, chromeSidePadding)
                     // 简洁模式有底部进度条（还要留出时长那一行），极简没有（进度画在入口外圈）
