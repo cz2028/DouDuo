@@ -98,12 +98,15 @@ final class DYDanmakuEngineView: UIView {
     /// 运行中每 2 秒复查一次热状态，升温就降到 30fps，避免「停留久了开始卡顿」。
     private var lastThermal: ProcessInfo.ThermalState = .nominal
     private var thermalCheckAt: CFTimeInterval = 0
+    /// 老板 12-04：位移改由 Core Animation 插值后，逐帧回调不再决定画面平滑度，
+    /// 只负责「到点出场」和「到期回收」。30fps 的出场误差是 33ms（滚动文字上看不出来），
+    /// 但主线程唤醒次数直接砍半——这是持续刷视频时机身温度的一小半。
     private func frameRange(for state: ProcessInfo.ThermalState) -> CAFrameRateRange {
         switch state {
         case .serious, .critical:
-            return CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
+            return CAFrameRateRange(minimum: 20, maximum: 24, preferred: 24)
         default:
-            return CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            return CAFrameRateRange(minimum: 28, maximum: 30, preferred: 30)
         }
     }
     private var clock = DYDanmakuClock()
@@ -203,7 +206,10 @@ final class DYDanmakuEngineView: UIView {
     /// 跳转/重新开始：清屏，从 t 往后排
     private func restart(at t: Double) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for f in flying { f.layer.removeFromSuperlayer(); pool.append(f.layer) }
+        for f in flying {
+            f.layer.removeAllAnimations()   // 动画挂在这一层上，不清掉回池后会带着旧轨迹
+            f.layer.removeFromSuperlayer(); pool.append(f.layer)
+        }
         CATransaction.commit()
         flying.removeAll()
         spawnedAt.removeAll()
@@ -290,18 +296,20 @@ final class DYDanmakuEngineView: UIView {
         var keep: [DYFlying] = []
         keep.reserveCapacity(flying.count)
         for f in flying {
-            let x = f.x(at: t)
-            if x + f.width < 0 {
+            // 老板 12-04：位移交给 Core Animation 插值，这里不再逐帧写 position。
+            // 只做到期回收——原来每帧对在屏的每条弹幕赋一次 position，20 条就是每秒 1200 次
+            // 渲染树提交，是弹幕「一多就掉帧」的主要成本。
+            if f.x(at: t) + f.width < 0 {
+                f.layer.removeAllAnimations()
                 f.layer.removeFromSuperlayer(); pool.append(f.layer)
                 continue
             }
-            let s = f.layer.contentsScale
-            f.layer.position = CGPoint(x: (x * s).rounded() / s, y: CGFloat(f.lane) * DYDanmakuStyle.laneHeight)
             keep.append(f)
         }
         flying = keep
-        maxOn = max(maxOn, flying.count)
+        syncMotion(at: t)
         CATransaction.commit()
+        maxOn = max(maxOn, flying.count)
         // 屏上没有在飞的：队列排完就停；下一条还早（>0.4s）就停掉、到点前再起（不在等待期间 120 帧空转）
         if flying.isEmpty {
             if cursor >= queue.count { stop() }
@@ -310,6 +318,65 @@ final class DYDanmakuEngineView: UIView {
                 if wait > 0.4 { stop(); scheduleWake(after: wait - 0.15) }
             }
         }
+    }
+
+    // MARK: 位移动画（Core Animation 插值）
+
+    /// 弹幕位移完全交给渲染服务：出场时挂一条线性 `position.x` 动画，之后主线程一次都不再算位置。
+    /// 只有「播放/暂停」和「倍速档位变化」需要重挂或定格，频率极低。
+    private static let moveKey = "dy.danmaku.move"
+    /// 上次挂动画用的倍速档位。刻意用不含 slew 的 `clock.rate`：slew 每秒都在 ±8% 微调，
+    /// 跟着它重挂动画会反过来把弹幕抖成「一卡一卡」。
+    private var animRate: Double = 1
+    /// 上一次同步时的播放状态；只有「播放↔暂停」和「倍速档位」变化才需要全量重挂
+    private var motionPlaying: Bool?
+
+    private func syncMotion(at t: Double) {
+        let playing = clock.playing
+        let baseRate = clock.rate
+        let stateChanged = motionPlaying != playing
+        let rateChanged = abs(baseRate - animRate) > 0.01
+        motionPlaying = playing
+        if rateChanged { animRate = baseRate }
+        // 常态（一直在播、倍速没变）：什么都不用做——新出场的弹幕在 spawn 里已经挂好动画。
+        guard stateChanged || rateChanged else { return }
+        let rate = max(baseRate * (1 + clock.slew), 0.05)
+        for f in flying {
+            let running = f.layer.animation(forKey: Self.moveKey) != nil
+            if playing {
+                if !running || rateChanged { bindMove(f, at: t, rate: rate) }
+            } else if running {
+                freeze(f, at: t)
+            }
+        }
+    }
+
+    /// 从「此刻应在的位置」挂一条到左边缘外的线性动画。
+    /// 起点一律用数学位置 `f.x(at:)`，不能用 `presentation()`：
+    /// 从池里复用的 layer 上一轮已经把 model 停在 -width，读 presentation 会拿到屏幕外的旧值，
+    /// 算出来 remain ≈ 0，新弹幕就一动不动地挂在屏外了。
+    private func bindMove(_ f: DYFlying, at t: Double, rate: Double) {
+        let current = f.x(at: t)
+        let remain = current + f.width
+        guard remain > 0.5 else { return }
+        let pxPerSec = max(CGFloat(f.speed) * CGFloat(rate), 1)
+        let dur = CFTimeInterval(remain / pxPerSec)
+        f.layer.removeAnimation(forKey: Self.moveKey)
+        let a = CABasicAnimation(keyPath: "position.x")
+        a.fromValue = current
+        a.toValue = -f.width
+        a.duration = max(dur, 0.02)
+        a.timingFunction = CAMediaTimingFunction(name: .linear)
+        a.isRemovedOnCompletion = true
+        f.layer.add(a, forKey: Self.moveKey)
+        f.layer.position = CGPoint(x: -f.width, y: f.layer.position.y)   // model 值 = 终点
+    }
+
+    /// 暂停：把动画定格在当前位置，改由 model 值持有
+    private func freeze(_ f: DYFlying, at t: Double) {
+        let current = f.layer.presentation()?.position.x ?? f.x(at: t)
+        f.layer.removeAnimation(forKey: Self.moveKey)
+        f.layer.position = CGPoint(x: current, y: f.layer.position.y)
     }
 
     /// 让到点的弹幕出场：找右侧空出来、而且不会被追尾的轨道
@@ -339,13 +406,18 @@ final class DYDanmakuEngineView: UIView {
                 break
             }
             let layer = pool.popLast() ?? CALayer()
+            layer.removeAllAnimations()     // 复用的 layer 可能还挂着上一轮的位移动画
             layer.anchorPoint = .zero
             layer.contentsScale = UIScreen.main.scale
             layer.contents = cg
             layer.bounds = CGRect(origin: .zero, size: size)
             layer.position = CGPoint(x: screen, y: CGFloat(lane) * DYDanmakuStyle.laneHeight)
             clip.addSublayer(layer)
-            flying.append(DYFlying(id: d.id, layer: layer, width: size.width, lane: lane, born: t, speed: speed, screen: screen))
+            let f = DYFlying(id: d.id, layer: layer, width: size.width, lane: lane,
+                             born: t, speed: speed, screen: screen)
+            flying.append(f)
+            // 出场即挂位移动画：之后这条弹幕的滚动完全由渲染服务负责，主线程不再介入
+            bindMove(f, at: t, rate: max(clock.rate * (1 + clock.slew), 0.05))
             lastShown[key] = d.offset
             done.insert(d.id)
             spawnedAt.append(t)

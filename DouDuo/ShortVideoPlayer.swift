@@ -678,32 +678,19 @@ struct PlayerPage: View {
         ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白（老板定：出帧前纯黑）
             Color.black
-            // 完整画面模式：上下留边透出同源画面的模糊放大版（毛玻璃质感），替代死黑。
-            // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；
-            // 默认铺满模式根本不建这一层（零开销），不做任何逐帧像素回读，模糊交给 GPU 合成。
-            // 老板 11-30：取消可调透明度——为支持「0% 透出清晰底」曾多挂一层 VideoSurface
-            // （独立 AVPlayerLayer，多一份内存与逐帧合成）。固定单层毛玻璃更省资源。
-            // 老板 12-03：横屏视频（videoAspect>1）竖屏看时上下留边要纯黑，不要毛玻璃——玻璃放大画面不好看。
-            // 竖屏视频的留边仍按开关走玻璃。横屏满屏开关打开时 hasLetterbox 已为 false，这里也不会建层。
+            // 完整画面模式：上下留边铺一层白色玻璃渐变，替代死黑。
+            // 老板 12-04：彻底去掉「第二份播放器画面 + 实时高斯模糊」的实现 ——
+            // 那等于整屏再挂一个 AVPlayerLayer 并逐帧重算 blur，是持续发热的主因。
+            // 现在只是一层纯色渐变：不挂播放器、不读帧、不跑高斯，成本≈0，观感是磨砂白玻璃。
+            // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；默认铺满模式不建层。
+            // 横屏视频（videoAspect>1）竖屏看时仍走纯黑，不铺玻璃。
             if glassLetterbox && hasLetterbox && videoAspect <= 1 && isActive && firstFrame && !showsVideoAboveComments
+                && letterboxOpacity > 0.01
                 && ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
-                // 老板 12-01：透明度只调模糊/暗化强度，不增减层。
-                // 100% = 现状毛玻璃（blur26 + 暗化 0.20）；0% = 模糊与暗化都归零，露出铺满的清晰画面。
-                ZStack {
-                    if let vlc {
-                        VLCPlayerSurface(controller: vlc, fillWidth: true, forceFill: true)
-                    } else if let player {
-                        VideoSurface(player: player, fillWidth: true, forceFill: true)
-                    }
-                }
-                .ignoresSafeArea(edges: playbackSafeAreaEdges)
-                // 老板 12-03：横屏视频竖屏看时，这层必须用 .resizeAspectFill 强制铺满——
-                // 否则它自己也按「异向不铺满」留黑边，blur 黑色还是黑，留边就成了死黑。
-                // 只影响背景模糊层，不动主画面；等比裁边、主体不裁，不增加播放器层。
-                .blur(radius: CGFloat(DYLetterboxOpacity.maxBlur * letterboxOpacity))
-                .overlay(Color.black.opacity(DYLetterboxOpacity.maxDim * letterboxOpacity))
-                .allowsHitTesting(false)
-                .transition(.opacity)
+                DYGlassLetterboxSurface(level: letterboxOpacity)
+                    .ignoresSafeArea(edges: playbackSafeAreaEdges)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
             // All playback entry points share this backdrop. Mask the player's
             // opaque letterbox below so uncovered areas reveal the blurred cover.

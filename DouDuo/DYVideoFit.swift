@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 /// 铺满宽度。默认仍然打开：视频和屏幕同向时 Aspect Fill，异向时保持 Aspect Fit。
 /// 播放容器始终铺满屏幕；关掉铺满后，内容缩小，四周露出已有的环境光。
@@ -119,11 +120,33 @@ enum DYVideoFit {
     }
 }
 
-/// 完整画面模式上下留边的「玻璃」效果：透出同源画面的模糊放大版替代死黑。
-/// 只在非铺满 + 当前页启用；默认铺满模式完全不建这层，零开销。
+/// 完整画面模式上下留边的「玻璃」效果。
+/// 老板 12-04：不再用「第二份播放器画面 + 实时高斯模糊」实现——那一层是整屏逐帧重算，
+/// 是持续发热的主因。改成一层纯色玻璃渐变：不挂播放器、不采样帧、不跑高斯，成本≈0。
+/// 只在非铺满 + 当前页启用；默认铺满模式完全不建这层。
 enum DYGlassLetterbox {
     static let key = "douyin_glass_letterbox_v1"
     static let defaultValue = true
+}
+
+/// 留边玻璃：白色半透明渐变叠在纯黑底上，视觉是磨砂白玻璃。
+/// 用渐变而不是单色，是为了让上下两端有一点光晕过渡，不至于像一块死板的灰条。
+struct DYGlassLetterboxSurface: View {
+    /// 0…1（来自「上下留边透明度」）。字段不叫 opacity：会和 View.opacity(_:) 修饰符撞名
+    let level: Double
+    private var k: Double { max(0, min(1, level)) }
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(0.22 * k), location: 0.00),
+                .init(color: Color.white.opacity(0.13 * k), location: 0.18),
+                .init(color: Color.white.opacity(0.09 * k), location: 0.50),
+                .init(color: Color.white.opacity(0.13 * k), location: 0.82),
+                .init(color: Color.white.opacity(0.22 * k), location: 1.00),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
 }
 
 /// 横屏视频满屏播放（老板 12-03）：横屏视频竖屏看时强制等比铺满整屏、不留黑边。
@@ -134,17 +157,8 @@ enum DYLandscapeFill {
 }
 
 /// 上下留边透明度（老板 12-01：把已失效的评论透明度滑块挪到这里）。
-/// 与全局「透明度」语义一致：100% = 不透明（现状毛玻璃），0% = 完全透出铺满的清晰画面。
-/// 只调模糊半径和暗化强度，复用同一层铺满播放器，不增加额外层。
+/// 100% = 玻璃浓度最高；0% = 完全透出背后的纯黑（接近无留边装饰）。
 enum DYLetterboxOpacity {
     static let key = "douyin_letterbox_opacity_v1"
     static let defaultValue: Double = 1.0
-    /// 毛玻璃最大模糊半径。
-    /// 老板 12-04：26 → 10。这一层是「整屏第二份播放器画面 + SwiftUI 高斯模糊」，
-    /// 而且是逐帧重算的——模糊开销按半径与像素数平方级上涨，26pt 半径在 3:4 视频的
-    /// 大留边上就是持续满载。10pt 已经是明显磨砂，观感几乎等价，GPU 成本降到约 1/7。
-    /// 觉得不够糊可以调回 14（别再往上，18 以上在中端机上会明显发热）。
-    static let maxBlur: Double = 10
-    /// 毛玻璃最大暗化（盖住两层缩放错位，同时弥补半径变小后留边偏亮）。0.20 → 0.38。
-    static let maxDim: Double = 0.38
 }
