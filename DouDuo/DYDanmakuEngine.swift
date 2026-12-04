@@ -53,14 +53,17 @@ private struct DYFlying {
 /// 老板 12-03：从出场帧同步渲染挪到后台预渲染，修弹幕一卡一卡。
 private func ddRenderDanmakuBitmap(text: String) -> (CGImage, CGSize)? {
     let font = UIFont.systemFont(ofSize: DYDanmakuStyle.fontSize, weight: .semibold)
-    // 官方 iOS 端的弹幕是「白字 + 黑描边」（二进制里就是两个可配项：danmaku_stroke_width_iOS /
-    // danmaku_stroke_alpha_iOS），不是投影。描边是纯填充绘制，比 NSShadow 的高斯模糊少一次
-    // 离屏渲染 —— 弹幕一多这条差别直接体现在主线程帧率上，而且文字边缘更锐利。
+    // 老板 12-04：描边版（strokeWidth -4）字面被黑边吃薄，看上去发虚，回退到原来的投影。
+    // 注意：投影的高斯模糊只发生在「后台预渲染」这一次，不进主线程；出场帧只读缓存，
+    // 所以这里用 NSShadow 不会把卡顿带回来（卡顿来自出场帧同步渲染，见 image(for:)）。
+    let shadow = NSShadow()
+    shadow.shadowColor = UIColor.black.withAlphaComponent(0.7)
+    shadow.shadowBlurRadius = 1.5
+    shadow.shadowOffset = CGSize(width: 0, height: 1)
     let attrs: [NSAttributedString.Key: Any] = [
         .font: font,
-        .foregroundColor: UIColor.white,
-        .strokeColor: UIColor.black.withAlphaComponent(0.55),
-        .strokeWidth: -4.0,   // 负值 = 填充 + 描边；单位是字号百分比，17pt × 4% ≈ 0.68pt
+        .foregroundColor: UIColor.white.withAlphaComponent(0.95),
+        .shadow: shadow,
     ]
     let ns = text as NSString
     let size = ns.size(withAttributes: attrs)
@@ -321,8 +324,13 @@ final class DYDanmakuEngineView: UIView {
             let key = DYDanmakuPolicy.normalized(d.text)
             if key.isEmpty { continue }
             if deduplicate, let last = lastShown[key], d.offset - last < 10 { done.insert(d.id); continue }
+            // 位图必须已在后台渲染好才出场：主线程不画字，缺图就原地等一帧（弹幕按时间有序，不跳过）
+            guard let size = sizes[d.id], let cg = images[d.id] else {
+                _ = image(for: d)   // 未渲染的在这里派发后台
+                cursor -= 1
+                break
+            }
             if spawnedAt.count >= maxPerSecond { cursor -= 1; break }   // 这一秒满了，下一帧再看
-            let size = measure(d)
             let travel = DYDanmakuStyle.travelSeconds(width: size.width, screen: screen)
             let speed = (screen + size.width) / CGFloat(travel)
             guard let lane = freeLane(at: t, width: size.width, speed: speed, screen: screen) else {
@@ -333,7 +341,7 @@ final class DYDanmakuEngineView: UIView {
             let layer = pool.popLast() ?? CALayer()
             layer.anchorPoint = .zero
             layer.contentsScale = UIScreen.main.scale
-            layer.contents = image(for: d)
+            layer.contents = cg
             layer.bounds = CGRect(origin: .zero, size: size)
             layer.position = CGPoint(x: screen, y: CGFloat(lane) * DYDanmakuStyle.laneHeight)
             clip.addSublayer(layer)
@@ -375,18 +383,13 @@ final class DYDanmakuEngineView: UIView {
         return nil
     }
 
-    private func measure(_ d: DYDanmaku) -> CGSize {
-        if let s = sizes[d.id] { return s }
-        _ = image(for: d)
-        return sizes[d.id] ?? CGSize(width: 60, height: DYDanmakuStyle.laneHeight)
-    }
-
     private func image(for d: DYDanmaku) -> CGImage? {
         if let i = images[d.id] { return i }
-        // 出场帧兜底：预渲染通常已完成；这里只处理「刚 out 队还没渲染完」的极少数情况。
-        guard let (cg, box) = ddRenderDanmakuBitmap(text: d.text) else { return nil }
-        store(cg, box, for: d.id)
-        return cg
+        // 老板 12-04：出场帧绝不在这里渲染。主线程建 bitmap context + 中文文本测量 + 投影模糊，
+        // 单条就要几毫秒，弹幕一密就是「一下一下卡」——和 12-03 之前的老毛病同源。
+        // 未就绪就派发后台，本帧不出场（spawn 会原地等一帧），等渲染完自然补上。
+        if !rendering.contains(d.id) { dispatchRender([(d.id, d.text)]) }
+        return nil
     }
 
     /// 主线程写入缓存（含淘汰）。后台渲染完回主线程调这个，字典只在主线程读写，无数据竞争。
@@ -421,19 +424,34 @@ final class DYDanmakuEngineView: UIView {
         guard !pending.isEmpty else { return }
         for d in pending { rendering.insert(d.id) }
         // 只传文本（String 值类型），不捕获 self / DYDanmaku 对象
-        let texts = pending.map { ($0.id, $0.text) }
+        dispatchRender(pending.map { ($0.id, $0.text) })
+    }
+
+    /// 派发一批位图到后台渲染。prewarm 与出场兜底共用。
+    /// 失败时也要把 id 从 rendering 摘掉并标记 done，否则 cursor 会永远卡在这一条上（原地死等）。
+    private func dispatchRender(_ texts: [(String, String)]) {
+        guard !texts.isEmpty else { return }
+        for (id, _) in texts { rendering.insert(id) }
         imageQueue.async { [weak self] in
             var results: [(String, CGImage, CGSize)] = []
             results.reserveCapacity(texts.count)
+            var failed: [String] = []
             for (id, text) in texts {
-                guard let (cg, box) = ddRenderDanmakuBitmap(text: text) else { continue }
-                results.append((id, cg, box))
+                if let (cg, box) = ddRenderDanmakuBitmap(text: text) { results.append((id, cg, box)) }
+                else { failed.append(id) }
             }
+            // 转成 let 再交给主线程：避免闭包捕获 var（并发检查会报变异捕获）
+            let ready = results
+            let broken = failed
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                for (id, cg, box) in results {
+                for (id, cg, box) in ready {
                     self.rendering.remove(id)
                     if self.images[id] == nil { self.store(cg, box, for: id) }
+                }
+                for id in broken {
+                    self.rendering.remove(id)
+                    self.done.insert(id)
                 }
             }
         }

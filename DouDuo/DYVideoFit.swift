@@ -140,7 +140,11 @@ enum DYLetterboxOpacity {
     static let key = "douyin_letterbox_opacity_v1"
     static let defaultValue: Double = 1.0
     /// 毛玻璃最大模糊半径。
-    static let maxBlur: Double = 26
-    /// 毛玻璃最大暗化（盖住两层缩放错位）。
-    static let maxDim: Double = 0.20
+    /// 老板 12-04：26 → 10。这一层是「整屏第二份播放器画面 + SwiftUI 高斯模糊」，
+    /// 而且是逐帧重算的——模糊开销按半径与像素数平方级上涨，26pt 半径在 3:4 视频的
+    /// 大留边上就是持续满载。10pt 已经是明显磨砂，观感几乎等价，GPU 成本降到约 1/7。
+    /// 觉得不够糊可以调回 14（别再往上，18 以上在中端机上会明显发热）。
+    static let maxBlur: Double = 10
+    /// 毛玻璃最大暗化（盖住两层缩放错位，同时弥补半径变小后留边偏亮）。0.20 → 0.38。
+    static let maxDim: Double = 0.38
 }

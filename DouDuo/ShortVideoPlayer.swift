@@ -685,7 +685,8 @@ struct PlayerPage: View {
             // （独立 AVPlayerLayer，多一份内存与逐帧合成）。固定单层毛玻璃更省资源。
             // 老板 12-03：横屏视频（videoAspect>1）竖屏看时上下留边要纯黑，不要毛玻璃——玻璃放大画面不好看。
             // 竖屏视频的留边仍按开关走玻璃。横屏满屏开关打开时 hasLetterbox 已为 false，这里也不会建层。
-            if glassLetterbox && hasLetterbox && videoAspect <= 1 && isActive && firstFrame && !showsVideoAboveComments {
+            if glassLetterbox && hasLetterbox && videoAspect <= 1 && isActive && firstFrame && !showsVideoAboveComments
+                && ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
                 // 老板 12-01：透明度只调模糊/暗化强度，不增减层。
                 // 100% = 现状毛玻璃（blur26 + 暗化 0.20）；0% = 模糊与暗化都归零，露出铺满的清晰画面。
                 ZStack {
@@ -1348,6 +1349,10 @@ struct PlayerPage: View {
         if let h = headEndSeconds, h > 0 {
             item.forwardPlaybackEndTime = CMTime(seconds: h, preferredTimescale: 600)
         }
+        // 老板 12-04：缓冲封顶 6 秒（和预加载槽一致）。AVPlayer 默认（0 = 自动）会在这条视频上
+        // 尽量往前拉，遇到横屏 4K/长视频时一路读到几十上百 MB，内存和 IO 都在空转，机身就是这么热起来的。
+        // 6 秒对短视频足够（不够时 loader 会继续给），内存占用和持续读盘都降下来。
+        item.preferredForwardBufferDuration = 6
         return item
     }
 
