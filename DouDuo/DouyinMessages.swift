@@ -4,6 +4,7 @@
 import SwiftUI
 import WebKit
 import CryptoKit
+import LinkPresentation
 
 struct DYCachedNoticePage: Codable, Equatable {
     var items: [DYNotice] = []
@@ -3334,7 +3335,7 @@ struct DYForwardScreen: View {
             }
         }
         .sheet(isPresented: $showLogin, onDismiss: { Task { await restorePeople() } }) { DYForwardOfficialScreen(item: item) }
-        .sheet(isPresented: $showOtherApps) { DYForwardSystemShare(url: item.webURL) }
+        .sheet(isPresented: $showOtherApps) { DYForwardSystemShare(url: item.webURL, title: item.desc) }
         .task(id: onlineActionsAllowed) { if onlineActionsAllowed { await restorePeople() } }
         .onAppear {
             panelVisible = true
@@ -3410,10 +3411,38 @@ struct DYForwardScreen: View {
     }
 }
 
+/// 系统分享面板：只给系统一个 URL，但自带本地 metadata 顶掉「链接预览抓取」。
+/// 原来直接传 URL，面板弹出时系统会联网去抓 og:image / title 生成预览卡片；
+/// 抖音网页又大又慢，这一抓经常要等好几秒，表现就是「转发到微信面板弹半天」。
+/// 这里给一份只有标题、没有图片 provider 的轻量 metadata，系统没东西可抓，面板立刻出来。
+/// 分享给微信的仍然是原 URL（itemForActivityType 返回 url），微信照常识别成链接。
 private struct DYForwardSystemShare: UIViewControllerRepresentable {
     let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    let title: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [DYShareActivityItem(url: url, title: title)], applicationActivities: nil)
+    }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private final class DYShareActivityItem: NSObject, UIActivityItemSource {
+    let url: URL
+    let title: String
+    init(url: URL, title: String) { self.url = url; self.title = title }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { url }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { url }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let meta = LPLinkMetadata()
+        meta.originalURL = url
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        meta.title = t.isEmpty ? "抖音视频" : String(t.prefix(60))
+        // 刻意不设 imageProvider / iconProvider：系统拿不到可抓取的图，就不会为这张卡片开网络请求。
+        return meta
+    }
 }
 
 struct DYForwardOfficialScreen: View {

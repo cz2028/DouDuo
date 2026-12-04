@@ -504,12 +504,8 @@ struct PlayerPage: View {
     @State private var lastNowPlaying = -10.0
     /// 静音（右下角按钮，全局记住）
     @AppStorage("douyin_muted_v1") private var muted = false
-    /// 完整画面模式上下留边的玻璃质感（模糊同源画面）：默认开，可在设置关。
-    @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     /// 横屏视频满屏播放：横屏视频竖屏看时强制等比铺满、不留黑边（代价是左右裁切）。默认关。
     @AppStorage(DYLandscapeFill.key) private var landscapeFill = DYLandscapeFill.defaultValue
-    /// 上下留边透明度：100% 毛玻璃，0% 透出铺满清晰画面（复用同一层，不多建播放器）。
-    @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
     @Environment(\.ddScale) private var ui
 
     private var dmStress: Bool {
@@ -612,18 +608,6 @@ struct PlayerPage: View {
         guard landscapeFill, !showsVideoAboveComments else { return false }
         return DYOrientationLock.isLocked || videoAspect > 1
     }
-    /// 画面是否真的有留边（需要玻璃底）：按视频与屏幕的实际比例判断（抖音同款）。
-    /// 比例合适（同向且视频不比屏幕瘦）时铺满、无留边；否则保持完整画面、留边。
-    /// 横屏满屏开关打开时横屏视频已强制铺满，无留边，不建玻璃层。
-    /// 屏幕尺寸用主屏纵横比近似即可，不受分栏/折叠的精确几何影响。
-    private var hasLetterbox: Bool {
-        if forceFillMain { return false }
-        let screen = UIScreen.main.bounds
-        let screenAspect = screen.width / max(1, screen.height)
-        return DYVideoFit.presentation(fillWidth: fillsVideoPlane,
-                                       videoAspect: videoAspect,
-                                       screenAspect: screenAspect) == .aspectFit
-    }
     /// 实际播放速度（含按住的临时 2 倍）：播放器、音频引擎、弹幕时钟和倍速角标都认这一个值
     private var actualRate: Double { rateBoost ? 2 : effectiveRate }
     private var playRate: Float { Float(actualRate) }
@@ -678,20 +662,7 @@ struct PlayerPage: View {
         ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白（老板定：出帧前纯黑）
             Color.black
-            // 完整画面模式：上下留边铺一层白色玻璃渐变，替代死黑。
-            // 老板 12-04：彻底去掉「第二份播放器画面 + 实时高斯模糊」的实现 ——
-            // 那等于整屏再挂一个 AVPlayerLayer 并逐帧重算 blur，是持续发热的主因。
-            // 现在只是一层纯色渐变：不挂播放器、不读帧、不跑高斯，成本≈0，观感是磨砂白玻璃。
-            // 只在「完整画面 + 当前页 + 已出帧 + 没移到评论上方 + 开关开」时创建；默认铺满模式不建层。
-            // 横屏视频（videoAspect>1）竖屏看时仍走纯黑，不铺玻璃。
-            if glassLetterbox && hasLetterbox && videoAspect <= 1 && isActive && firstFrame && !showsVideoAboveComments
-                && letterboxOpacity > 0.01
-                && ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
-                DYGlassLetterboxSurface(level: letterboxOpacity)
-                    .ignoresSafeArea(edges: playbackSafeAreaEdges)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
+            // 老板 12-04：上下留边玻璃渐变层及其透明度/开关一并移除，留边回归纯黑。
             // All playback entry points share this backdrop. Mask the player's
             // opaque letterbox below so uncovered areas reveal the blurred cover.
             // 老板要求「不要封面、不要预览图」：没出画面就保持纯黑（原来这里铺模糊封面，起播时会闪一下）

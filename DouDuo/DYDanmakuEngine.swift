@@ -41,7 +41,7 @@ private struct DYFlying {
     let layer: CALayer
     let width: CGFloat
     let lane: Int
-    let born: Double        // 出场时的视频时间
+    var born: Double        // 出场时的视频时间（截屏定格恢复时会平移，重新对齐视觉位置）
     let speed: CGFloat      // pt / 视频秒
     let screen: CGFloat
     func x(at t: Double) -> CGFloat { screen - CGFloat(t - born) * speed }
@@ -134,17 +134,51 @@ final class DYDanmakuEngineView: UIView {
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
+        // 老板 12-04：系统截屏那一下卡。截屏会冻结整个 view hierarchy 做快照，
+        // 此刻几十条弹幕的 CA 位移动画 + 30fps DisplayLink 都在跟快照抢渲染服务。
+        // 截屏瞬间先把动画定格、停掉逐帧刷新，快照完成后再恢复。
+        NotificationCenter.default.addObserver(self, selector: #selector(didTakeScreenshot),
+                                               name: UIApplication.userDidTakeScreenshotNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(releaseImageCache),
                                                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit {
         NotificationCenter.default.removeObserver(self)
+        screenshotResumeWork?.cancel()
         stop()
     }
 
     @objc private func appWillResign() { stop() }
     @objc private func appDidBecomeActive() { if clock.playing && hasWork { start() } }
+
+    /// 系统截屏会冻结整个 view hierarchy 做快照，此刻屏幕上每条弹幕的 CA 位移动画
+    /// 都会参与快照合成，几十条一起抢渲染服务 → 截屏那一下明显顿。
+    /// 通知在快照完成后才到，定格能减少的是「截屏后缩略图停留」这一小段 App 继续满速
+    /// 跑弹幕带来的卡顿与发热；快照瞬间本身由系统控制，App 侧无法介入。
+    /// 收到通知后：把所有在飞弹幕的动画定格在原地、停掉 DisplayLink；
+    /// 0.4 秒后（缩略图动画已结束）按当前位置重新挂动画、恢复逐帧。
+    private var screenshotResumeWork: DispatchWorkItem?
+    @objc private func didTakeScreenshot() {
+        guard !flying.isEmpty else { return }
+        screenshotResumeWork?.cancel()
+        let t = clock.now(Date())
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for f in flying { freeze(f, at: t) }
+        CATransaction.commit()
+        stop()   // 快照期间不提交任何逐帧事务
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil else { return }
+            let now = self.clock.now(Date())
+            let rate = max(self.clock.rate * (1 + self.clock.slew), 0.05)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for f in self.flying { self.bindMove(f, at: now, rate: rate) }
+            CATransaction.commit()
+            if self.clock.playing && self.hasWork { self.start() }
+        }
+        screenshotResumeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
     /// 内存紧张时只丢位图缓存；在屏 layer 已持有 CGImage，不影响当前显示。
     @objc private func releaseImageCache() {
         images.removeAll(keepingCapacity: false)

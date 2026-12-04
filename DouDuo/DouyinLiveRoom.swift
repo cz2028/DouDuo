@@ -1041,10 +1041,8 @@ struct DYLiveFeed: View {
     var classicPreviewChrome: Bool = true
     var onChannelDrag: ((CGFloat, CGFloat) -> Void)? = nil
     var onChannelDragEnd: ((CGFloat, CGFloat, CGFloat, Bool) -> Void)? = nil
-    @StateObject private var chat = DYLiveChat()
-    @State private var draft = ""
-    @State private var sending = false
-    @State private var sendError: String?
+    // 老板 12-04：直播评论网页（DYLiveChat 的隐藏 WKWebView）常驻是内存与发热大头，
+    // 按老板要求彻底移除。直播间不再有弹幕/评论输入框；视频播放不受影响。
     @State private var showCategories = false
     @State private var showFollowLive = false
     /// 直播间里点了主播：打开原生主播主页（工单 B32）
@@ -1061,12 +1059,10 @@ struct DYLiveFeed: View {
     @State private var userScrolling = false
     @State private var gestureStartID: String?
     @State private var scrollEndTask: Task<Void, Never>?
-    @FocusState private var inputFocused: Bool
     /// 键盘盖住当前视口底部的高度。分页本身忽略键盘安全区，只用这个值把评论栏抬上去。
     @State private var keyboardOverlap: CGFloat = 0
     @State private var viewportMinY: CGFloat = 0
     @State private var viewportMaxY: CGFloat = 0
-    @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
     @State private var hingeStatus: DYLiveHingeStatus = .unsupported
     @State private var layoutMemory = DYLiveAdaptiveMemory.empty
@@ -1077,18 +1073,8 @@ struct DYLiveFeed: View {
     @State private var immersiveAnchor: DYLiveAdaptiveLayout = .existing
     private var foreground: Color { theme.media.onMedia.color(for: scheme) }
     private var currentRoom: DYLiveRoom? { model.rooms.first { $0.id == model.currentID } }
-    private var chatRoom: String? {
-        guard model.entered, danmakuOn, let rid = currentRoom?.webRid, !rid.isEmpty else { return nil }
-        return rid
-    }
-    /// 评论网页要加载的房间。进房立刻加载；预览阶段视频出画后再预热当前这一间，进房时评论区已经连上。
-    private var chatTarget: String? {
-        guard active, danmakuOn, !model.browsing, let rid = currentRoom?.webRid, !rid.isEmpty else { return nil }
-        if model.entered { return rid }
-        return model.ready ? rid : nil
-    }
     /// 键盘弹出期间锁住换台。收起后再接受竖滑。
-    private var keyboardLocksPaging: Bool { inputFocused || keyboardOverlap > 1 }
+    private var keyboardLocksPaging: Bool { keyboardOverlap > 1 }
 
     var body: some View {
         GeometryReader { geo in
@@ -1189,7 +1175,6 @@ struct DYLiveFeed: View {
         // 分页与 drawable 共用整屏视口。键盘安全区不能把这一屏缩短，否则上一间封面会从顶上露出来。
         .ignoresSafeArea(.container, edges: .bottom)
         .ignoresSafeArea(.keyboard)
-        .background(DYLiveChatHost(chat: chat).frame(width: 1, height: 1).allowsHitTesting(false))
         .onAppear {
             guard active else { return }
             model.activate()
@@ -1217,31 +1202,15 @@ struct DYLiveFeed: View {
         }
         .onChange(of: model.currentID) { _, id in
             if let id, scrollID != id { scrollID = id }
-            draft = ""; sendError = nil; inputFocused = false
             presentCurrentRoom()
             model.warmNeighbors()
             if !model.isFollowedVisit, !model.isFollowedCatalog, let id, let i = model.rooms.firstIndex(where: { $0.id == id }), i >= model.rooms.count - 3 {
                 Task { await model.load(bridge) }
             }
         }
-        .task(id: chatTarget) {
-            guard let id = chatTarget else {
-                // 离开直播页或关闭弹幕才断开；退出房间回到预览时保留，下次进同一间不用重连。
-                if !active || !danmakuOn { chat.close() }
-                return
-            }
-            if chat.loadedRoom == id { return }
-            // 预览预热：停留 1.5 秒才加载，快速上下翻台不会每间都开一次评论网页。
-            if !model.entered {
-                do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-                guard !Task.isCancelled, id == chatTarget else { return }
-            }
-            chat.open(id)
-        }
         .onChange(of: model.entered) { _, entered in
             if entered { dismissPreviewOverlays() }
             else {
-                inputFocused = false; draft = ""; sendError = nil
                 if model.isFollowedCatalog, currentRoom?.liveStreams.isEmpty == true { presentCurrentRoom() }
             }
         }
@@ -1281,7 +1250,7 @@ struct DYLiveFeed: View {
             model.invalidateFollowLive()
             Task { await model.loadFollowLive(bridge) }
         }
-        .onDisappear { dismissPreviewOverlays(); scrollEndTask?.cancel(); cancelFollowPick(); model.deactivate(); chat.close() }
+        .onDisappear { dismissPreviewOverlays(); scrollEndTask?.cancel(); cancelFollowPick(); model.deactivate() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { applyKeyboard($0) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardOverlap = 0
@@ -1751,9 +1720,8 @@ struct DYLiveFeed: View {
             LazyVStack(spacing: 0) {
                 ForEach(model.rooms) { room in
                     DYLiveRoomPage(room: room, model: model, isCurrent: model.currentID == room.id,
-                                   messages: model.currentID == room.id && chat.loadedRoom == room.webRid ? chat.messages : [],
                                    keyboardOverlap: model.currentID == room.id ? keyboardOverlap : 0,
-                                   input: AnyView(commentInput), onWeb: onWeb,
+                                   onWeb: onWeb,
                                    videoPane: video, interactionPane: interaction,
                                    ambientAxis: model.currentID == room.id ? ambientAxis : nil,
                                    splitRole: splitRole, splitAction: splitAction,
@@ -1855,38 +1823,6 @@ struct DYLiveFeed: View {
         withTransaction(transaction) { scrollID = id }
     }
 
-    private var commentInput: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let sendError { Text(sendError).font(.caption).foregroundStyle(theme.status.warning.color(for: scheme)) }
-            HStack(spacing: 8) {
-                TextField(chat.composerReady ? "说点什么…" : "评论区连接中…", text: $draft)
-                    .font(.subheadline).foregroundStyle(.primary).focused($inputFocused)
-                    .submitLabel(.send).onSubmit(sendComment)
-                    .padding(.horizontal, 14).frame(height: 40).ddMediaGlassCapsule()
-                    .accessibilityIdentifier("live.chat.input")
-                if !draft.isEmpty {
-                    Button(action: sendComment) {
-                        if sending { ProgressView() } else { Text(chat.composerReady ? "发送" : "连接中").font(.subheadline.weight(.semibold)) }
-                    }.disabled(sending || !chat.composerReady).accessibilityIdentifier("live.chat.send")
-                }
-            }
-        }
-    }
-
-    private func sendComment() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !sending else { return }
-        guard chatRoom != nil, chat.composerReady else { sendError = "评论区连接中，稍后再试"; return }
-        sending = true
-        let target = chatRoom, submittedDraft = draft
-        Task {
-            let error = await chat.send(text)
-            guard chatRoom == target else { sending = false; return }
-            if let error { sendError = error }
-            else if draft == submittedDraft { draft = ""; sendError = nil; inputFocused = false }
-            sending = false
-        }
-    }
 }
 
 private struct DYLiveRoomPage: View {
@@ -1897,9 +1833,7 @@ private struct DYLiveRoomPage: View {
     let room: DYLiveRoom
     @ObservedObject var model: DYLiveModel
     let isCurrent: Bool
-    let messages: [DYLiveMsg]
     let keyboardOverlap: CGFloat
-    let input: AnyView
     let onWeb: (URL) -> Void
     var videoPane: CGRect
     var interactionPane: CGRect
@@ -1985,9 +1919,7 @@ private struct DYLiveRoomPage: View {
                         Spacer(minLength: 12)
                         HStack(alignment: .bottom, spacing: 12) {
                             VStack(alignment: .leading, spacing: 12) {
-                                if !messages.isEmpty { DYLiveChatOverlay(messages: messages) }
                                 HStack(spacing: 12) {
-                                    input
                                     Menu {
                                     Button("清屏", systemImage: "rectangle") { model.clean = true }
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)

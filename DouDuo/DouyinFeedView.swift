@@ -284,6 +284,10 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
 
     private let startURL: URL
     private var liveContext: DouyinBridge?
+    /// 直播分区 WebView 的空闲卸载任务：live.douyin.com 是独立 WebContent 进程（几十 MB），
+    /// 分区列表拉完就没人用了，以前创建后一直常驻，截图/切应用时放大整机卡顿。
+    /// 20 秒空闲卸掉，下次点直播再重建（约 0.3s，比一直占着划算）。
+    private var liveIdleTask: Task<Void, Never>?
 
     override convenience init() {
         self.init(startURL: URL(string: "https://www.douyin.com/jingxuan")!)
@@ -344,20 +348,53 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
 
     /// 直播专区请求在 live.douyin.com 的网页 SDK 中发出，共享真实登录态，避免跨域签名/请求被拒。
     private func callLive(_ body: String, args: [String: Any]) async throws -> Data {
-        if liveContext == nil {
-            let context = DouyinBridge(startURL: URL(string: "https://live.douyin.com/")!)
-            context.web.frame = CGRect(x: 0, y: 0, width: 1200, height: 800)
-            web.superview?.addSubview(context.web)
-            liveContext = context
+        let context: DouyinBridge
+        if let existing = liveContext, existing.web.superview != nil {
+            context = existing
+        } else {
+            // 已被空闲卸载（或 superview 不在）——重建，别用悬空引用
+            let fresh = DouyinBridge(startURL: URL(string: "https://live.douyin.com/")!)
+            fresh.web.frame = CGRect(x: 0, y: 0, width: 1200, height: 800)
+            web.superview?.addSubview(fresh.web)
+            liveContext = fresh
+            context = fresh
         }
-        guard let context = liveContext, context.web.superview != nil else { throw DYError.notReady }
+        guard context.web.superview != nil else { throw DYError.notReady }
+        scheduleLiveUnload()   // 每次用都续期，用完 20 秒空闲自动卸掉
         return try await context.call(body, args: args, attempts: 1)
     }
 
+    /// 直播分区页空闲 20 秒后卸载：removeFromSuperview + 断 delegate，让 WebContent 进程退出。
+    /// 只卸 view，保留 context 对象——下次用 callLive 会检测 superview 为空并重建。
+    private func scheduleLiveUnload() {
+        liveIdleTask?.cancel()
+        liveIdleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard let ctx = self.liveContext else { return }
+            ctx.web.removeFromSuperview()
+            ctx.web.navigationDelegate = nil
+            self.liveContext = nil
+            self.liveIdleTask = nil
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // 安全 SDK 在 load 之后还要初始化一小会儿
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        // 读接口（推荐/评论等）不需要签名 hook —— 安全 SDK 没接管 XHR 前发也照常返回，
+        // 只有写接口才必须等 hook（见 requestJS 里的 sdkReady 注释）。
+        // 以前固定等 1.2 秒才 ready，冷启动首屏白等；现在轮询 SDK 对象出现就提前放行读接口，
+        // 最多仍等 1.2 秒兜底（SDK 慢时不会提前，避免接管前发请求）。
+        // 签名/清 DOM 那套逻辑完全不变，继续等 hook 齐全后才做。
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            let gen = self.signGen
+            let deadline = Date().addingTimeInterval(1.2)
+            while Date() < deadline, gen == self.signGen {
+                let sdkUp = (try? await webView.evaluateJavaScript("typeof window.byted_acrawler !== 'undefined' ? 1 : 0")) as? Int == 1
+                if sdkUp { break }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            guard gen == self.signGen else { return }   // 期间 reload 过，交给新一轮回调放行
             self.ready = true
             self.readyWaiters.forEach { $0.resume() }
             self.readyWaiters.removeAll()
@@ -536,7 +573,9 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
                 #if DEBUG
                 DYLiveModel.log("DDCALL err code=\(String(describing: (error as? WKError)?.code)) \(error.localizedDescription) attempt=\(attempt)")
                 #endif
-                try? await Task.sleep(nanoseconds: UInt64(600_000_000 * (attempt + 1)))
+                // 重试间隔 0.35/0.7/1.05s（原 0.6/1.2/1.8s，一次失败白等 3.6 秒）。
+                // 网络抖动/超时重试没必要等那么久，缩到约 2.1 秒；XHR 自身 12s 超时不变。
+                try? await Task.sleep(nanoseconds: UInt64(350_000_000 * (attempt + 1)))
             }
         }
         throw lastErr

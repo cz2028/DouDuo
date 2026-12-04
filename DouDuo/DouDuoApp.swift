@@ -182,7 +182,9 @@ struct DouDuoApp: App {
     init() {
         // 信息里的图片/封面都走网页：默认的 URLCache 又小又是内存为主，进聊天每次都要重新下载。
         // 放大到 512MB 磁盘（跨启动复用），能省掉大部分重复请求。
-        URLCache.shared = URLCache(memoryCapacity: 64 << 20,
+        // 内存 64MB→16MB：图片另有 ImageCache（100MB）专管，URLCache 内存里那 64MB 是纯冗余常驻，
+        // 截图/切后台时系统会压缩这个大进程 → 整机卡一下。磁盘 512MB 不动，命中率不受影响。
+        URLCache.shared = URLCache(memoryCapacity: 16 << 20,
                                    diskCapacity: 512 << 20,
                                    diskPath: "dd-url-cache")
         // 自动清理以前版本漏在 tmp 里的视频下载残留（分段目录 / 半截下载），老用户升级后不用手动点清理

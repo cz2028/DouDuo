@@ -18,9 +18,6 @@ struct DYSettingsScreen: View {
     // 界面
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
-    /// 视频上下留边透明度（12-01 老板：从已失效的评论透明度滑块挪过来）
-    @AppStorage(DYLetterboxOpacity.key) private var letterboxOpacity = DYLetterboxOpacity.defaultValue
-    @AppStorage(DYGlassLetterbox.key) private var glassLetterbox = DYGlassLetterbox.defaultValue
     // 播放
     @AppStorage(DYPlaybackQuality.storageKey) private var playQuality = DYPlaybackQuality.p720.rawValue
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
@@ -75,24 +72,10 @@ struct DYSettingsScreen: View {
                         }
                         .accessibilityIdentifier("settings.chrome")
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("视频上下留边透明度")
-                            Spacer()
-                            Text("\(Int(letterboxOpacity * 100))%")
-                                .foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Slider(value: $letterboxOpacity, in: 0...1.0, step: 0.05)
-                    }
-                    .accessibilityIdentifier("settings.letterbox.opacity")
-                    row(.chrome) {
-                        Toggle("完整画面留边玻璃质感", isOn: $glassLetterbox)
-                    }
-                    .accessibilityIdentifier("settings.glass.letterbox")
                 } header: {
                     Text("界面")
                 } footer: {
-                    Text("播放比例按视频与屏幕的实际比例自动判断（抖音同款）：比例刚好或偏大的视频自动铺满、顶部透明；比例不合适的保持完整画面。完整画面留边铺一层磨砂白玻璃（纯色渐变，不额外挂播放器、不读视频帧），100% 最浓、调低逐渐变淡露出纯黑底；关掉玻璃开关则留边纯黑。")
+                    Text("播放比例按视频与屏幕的实际比例自动判断（抖音同款）：比例刚好或偏大的视频自动铺满、顶部透明；比例不合适的保持完整画面，留边纯黑。")
                 }
 
                 Section {
