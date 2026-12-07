@@ -173,10 +173,14 @@ enum DDAudioSessionGate {
         AVAudioSession.sharedInstance().currentRoute.outputs.map { "\($0.portType.rawValue)" }.joined(separator: "+")
     }
     static func noteVLCStopping() {
+        #if DEBUG
         DYLiveModel.log("DDROUTE 直播卡停播 输出=\(routeName)")
+        #endif
         lostAt = Date()
         invalidate()
-        for delay in [0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0, 3.5] {
+        // 12-07：原来排 12 个定时器（0.15…3.5s），每一下都 invalidate + 全 App 广播。
+        // 真正要补救的是停播后 3 秒内，前密后疏 6 个点就够，定时器减半。
+        for delay in [0.15, 0.4, 0.8, 1.3, 2.0, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 invalidate()
                 NotificationCenter.default.post(name: lostNotification, object: nil)

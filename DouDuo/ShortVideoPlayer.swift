@@ -18,6 +18,12 @@ enum DDPlaybackPauseReason: Equatable {
 /// 当前绑着锁屏控件的播放器实例；首页和离线页可能同时持有同一视频 ID。
 @MainActor enum DDRemoteOwner { static var instance: UUID? }
 
+/// 音频会话开关的专用串行队列。
+/// `AVAudioSession.setActive(false)` 是同步系统调用，可能阻塞几十到上百毫秒；
+/// 原来在 `applicationDidEnterBackground` 的主线程直接调，正好压在返回桌面的转场尾巴上。
+/// 串行是为了让「关会话」的两次调用之间有序，不会和下一次关会话交错。
+private let ddAudioSessionQueue = DispatchQueue(label: "dd.audio.session.deactivate", qos: .utility)
+
 final class DDPlayback {
     static let shared = DDPlayback()
     /// 全部可变状态由这一把锁保护（含标量 / 集合 / 回调表）。
@@ -183,8 +189,18 @@ final class DDPlayback {
         if !keepSession {
             if Thread.isMainThread { MainActor.assumeIsolated { DDAudioKeepAlive.release() } }
             else { DispatchQueue.main.async { MainActor.assumeIsolated { DDAudioKeepAlive.release() } } }
-            DDAudioSessionGuard.allowDeactivate {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            // 12-07：关会话挪到后台串行队列。主线程同步调 setActive(false) 会拖慢返回桌面的转场。
+            // 执行前复核一次状态：排队期间若已经回到前台（_appIsActive 又变 true），
+            // 说明恢复播放的 setActive(true) 可能先跑过了，这时再关会把声音掐掉，直接跳过。
+            ddAudioSessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let stillInactive = !self._appIsActive
+                self.lock.unlock()
+                guard stillInactive else { return }
+                DDAudioSessionGuard.allowDeactivate {
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
             }
         }
     }
@@ -560,6 +576,10 @@ struct PlayerPage: View {
         r == r.rounded() ? String(format: "%.0f×", r) : String(format: "%g×", r)
     }
     @State private var dmClock = DYDanmakuClock()
+    /// 离开当前页后的延迟释放任务：视图被 LazyVStack 保留但不再显示时，
+    /// 停 8 秒还没滑回来就 teardown，把 mediaserverd 那条解码会话还给系统。
+    /// 用延迟而不是立刻释放：快速来回滑时回来就取消，不会「滑回黑屏」。
+    @State private var parkTask: Task<Void, Never>?
     @State private var timeToken: Any?
     /// MPRemoteCommandCenter 是进程级单例：block-based target 必须存 token 精确移除，
     /// 否则每个播放页的闭包会永久挂在系统命令上（页面不释放）。
@@ -855,6 +875,7 @@ struct PlayerPage: View {
                                        playsInsideCover: playsInsideCover, coverLevel: coverLevel)
         }
         .onDisappear {
+            parkTask?.cancel(); parkTask = nil
             releaseTouchpad()
             if playbackIsActive { DYLiveModel.log("DDB13 disappear \(id.suffix(6)) at=\(String(format: "%.2f", DDNowPlaying.time))") }
             DDNowPlaying.release(playbackID, whilePlaying: playbackIsActive)
@@ -967,6 +988,19 @@ struct PlayerPage: View {
             playbackIsActive = active
             if active { syncTouchpad() } else { releaseTouchpad() }
             if !active { DDNowPlaying.release(playbackID, whilePlaying: false); handoffPosition = nil }
+            // 离开当前页：视图可能还被 LazyVStack 留着，播放器仍挂着 item、占着解码会话。
+            // 延迟 8 秒仍没滑回来才释放；回来（active）立刻取消，滑回不会黑屏。
+            parkTask?.cancel(); parkTask = nil
+            if !active, player != nil || vlc != nil {
+                parkTask = Task { @MainActor [self] in
+                    try? await Task.sleep(for: .seconds(8))
+                    guard !Task.isCancelled, !isActive else { return }
+                    teardown()
+                }
+            } else if active, player == nil, vlc == nil, offlineContext?.inLibrary != true {
+                // 之前被 park 释放过：滑回来重新建播放器
+                setup()
+            }
             if active { DYStreamStore.shared.activate(id, at: initialResumePosition ?? 0) }
             if !active {
                 if DDRemoteOwner.instance == playbackID { clearRemote() }
@@ -1330,7 +1364,7 @@ struct PlayerPage: View {
         #endif
         teardownPlayerOnly()
         let np = AVPlayer(playerItem: AVPlayerItem(asset: DYMedia.asset(remote)))
-        np.automaticallyWaitsToMinimizeStalling = true
+        np.automaticallyWaitsToMinimizeStalling = false
         player = np
         attachObservers(np)
         isPlaying = true
@@ -1348,7 +1382,7 @@ struct PlayerPage: View {
         let localFull = DYVideoCache.localURL(id)
         let src = localFull ?? remote
         let np = AVPlayer(playerItem: AVPlayerItem(asset: DYMedia.asset(src)))
-        np.automaticallyWaitsToMinimizeStalling = true
+        np.automaticallyWaitsToMinimizeStalling = false
         np.isMuted = true
         // 缓冲就绪后停住；接续点前后各留一点已缓冲数据，切换时 seek 是瞬时的
         np.seek(to: CMTime(seconds: max(0, h - 0.4), preferredTimescale: 600),
@@ -1456,7 +1490,7 @@ struct PlayerPage: View {
         if localURL == nil, let pre, let h = headEndSeconds, pre.currentItem?.forwardPlaybackEndTime.seconds ?? 0 <= 0 {
             pre.currentItem?.forwardPlaybackEndTime = CMTime(seconds: h, preferredTimescale: 600)
         }
-        p.automaticallyWaitsToMinimizeStalling = true
+        p.automaticallyWaitsToMinimizeStalling = false
         // 预热池里出来的播放器被 giveBack 时是静音的（预热不该出声），这里按当前设置还原，
         // 否则「本来开着声音、上滑回来」会变成哑的。
         p.isMuted = seamAudio.mode == .noAudio || muted
@@ -1809,7 +1843,7 @@ struct PlayerPage: View {
         }
         let item = makeItem(asset: asset)
         let p = AVPlayer(playerItem: item)
-        p.automaticallyWaitsToMinimizeStalling = true
+        p.automaticallyWaitsToMinimizeStalling = false
         p.isMuted = seamAudio.mode == .noAudio || muted
         player = p
         attachObservers(p)

@@ -553,6 +553,18 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         await withCheckedContinuation { readyWaiters.append($0) }
     }
 
+    /// 冷启动时页面 `ready` 不代表签名 SDK 已接管 XHR：没签名就发 feed/评论请求，
+    /// 抖音会直接回非 200 或空 body → 首屏弹「抖音拦截了请求」。
+    /// 这里带超时等签名完成（通常 2-5 秒）；等不到也放行，交给上层重试与签名后补拉，避免卡死首屏。
+    func waitSignReady(timeout: Double = 8) async {
+        guard !signReady else { return }
+        let t0 = Date()
+        while !signReady, Date().timeIntervalSince(t0) < timeout {
+            if Task.isCancelled { return }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+
     /// 在抖音页面里发请求（页面 SDK 自动签名），JS 端把大 JSON 裁成精简结构再回传
     func call(_ body: String, args: [String: Any], attempts: Int = 3) async throws -> Data {
         #if DEBUG
@@ -655,6 +667,9 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         // pull_type=0 是「重新拉首页」，服务端会给同一批置顶推荐；正常翻页一律用 2 往下接。
         // 只有用户主动点刷新才用 0，保证「刷新」真的换一批，同时不污染后续翻页游标。
         let pull = forceRefresh || refreshIndex <= 2 ? "0" : "2"
+        // 首屏前几页：等签名就绪再发，避免冷启动先撞一次「抖音拦截了请求」。
+        // 翻页（refreshIndex > 3）时签名早已完成，不用再等。
+        if refreshIndex <= 3 { await waitSignReady() }
         let args: [String: Any] = ["refresh": String(refreshIndex), "install": String(Self.installTime),
                                    "pull": pull]
         let p = try JSONDecoder().decode(DYFeedPage.self, from: try await call(Self.tabFeedJS, args: args))
@@ -1431,7 +1446,7 @@ final class DYPreloader {
         init() {
             player = AVPlayer()
             player.isMuted = true
-            player.automaticallyWaitsToMinimizeStalling = true
+            player.automaticallyWaitsToMinimizeStalling = false
         }
     }
 
@@ -1939,6 +1954,20 @@ final class DYFeedModel: ObservableObject {
     }
 
     func reset() { items = []; hasMore = true; error = nil; pool = []; mixCredit = 1 - Self.portraitTarget; duplicateCooldownUntil = .distantPast }
+
+    /// 长会话裁剪（12-07）：items 一直只增不减，刷久了上千条 ——
+    /// ① `DYPagerStack` 是「非 Lazy」VStack，每条都要一个占位视图；
+    /// ② 每次 append 都要整表 diff；③ saveSession 的 trimmed() 也要扫全量。
+    /// 这里保留「当前条往前 keepBefore 条 + 当前条之后全部」，超过 trigger 条才裁，
+    /// 避免短列表也反复搬数组。分页器是 `scrollPosition(id:)` 的 id 驱动，裁完仍按 currentID 定位。
+    /// 返回是否真的裁了（调用方据此补一次滚动定位）。
+    @discardableResult
+    func trimItems(keeping id: String?, keepBefore: Int = 30, trigger: Int = 240) -> Bool {
+        guard let id, items.count > trigger,
+              let ci = items.firstIndex(where: { $0.id == id }), ci > keepBefore else { return false }
+        items.removeFirst(ci - keepBefore)
+        return true
+    }
 }
 
 private struct DYFeedHostFrameKey: PreferenceKey {
@@ -2293,7 +2322,20 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     try? await Task.sleep(nanoseconds: UInt64((wait + 0.02) * 1_000_000_000))
                     if currentID == new { scrollID = new }
                 }
-            } else { scrollID = new }
+            } else {
+                scrollID = new
+                // 长会话裁剪：停稳切条后才丢旧条目（保留当前条前 30 条）。只在这个同步分支做，
+                // wait>0（收尾动画还没停）时不动，免得和动画抢布局。
+                if feed.trimItems(keeping: new) {
+                    scrollID = new
+                    // 数组变短后 Lazy 布局可能把 scrollPosition 回写成 nil（宽屏已知问题），
+                    // 跨一帧再按 currentID 定一次位置，避免分页器丢失当前页。
+                    Task { @MainActor in
+                        await Task.yield()
+                        if currentID == new { scrollID = new }
+                    }
+                }
+            }
             // 滑动起播那一帧的主线程耗时：超 16ms 就是肉眼可见的顿挫，分段记下来定位
             let t0 = CACurrentMediaTime()
             DYSwipeProbe.mark("curID(\(new?.suffix(4) ?? "-"))")
@@ -2332,7 +2374,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 DYFeedLiveWarm.shared.release(reason: "threads")
             }
         }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+        // 12-07：5 秒 → 15 秒。切条（onChange currentID）和切后台都会立即 saveSession，
+        // 这个定时器只是进度心跳；15 秒频率足够，能把后台 trimmed() 的全量过滤次数降到三分之一。
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if DDPlayback.shared.appIsActive { saveSession() }
         }
         .onChange(of: cacheCount) { _, _ in focusCurrent() }
@@ -3585,7 +3629,20 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     try? await Task.sleep(nanoseconds: UInt64((wait + 0.02) * 1_000_000_000))
                     if currentID == new { scrollID = new }
                 }
-            } else { scrollID = new }
+            } else {
+                scrollID = new
+                // 长会话裁剪：停稳切条后才丢旧条目（保留当前条前 30 条）。只在这个同步分支做，
+                // wait>0（收尾动画还没停）时不动，免得和动画抢布局。
+                if feed.trimItems(keeping: new) {
+                    scrollID = new
+                    // 数组变短后 Lazy 布局可能把 scrollPosition 回写成 nil（宽屏已知问题），
+                    // 跨一帧再按 currentID 定一次位置，避免分页器丢失当前页。
+                    Task { @MainActor in
+                        await Task.yield()
+                        if currentID == new { scrollID = new }
+                    }
+                }
+            }
             // 滑动起播那一帧的主线程耗时：超 16ms 就是肉眼可见的顿挫，分段记下来定位
             let t0 = CACurrentMediaTime()
             DYSwipeProbe.mark("curID(\(new?.suffix(4) ?? "-"))")
@@ -3609,7 +3666,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { DYFeedSession.flush() }
         }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+        // 12-07：5 秒 → 15 秒。切条（onChange currentID）和切后台都会立即 saveSession，
+        // 这个定时器只是进度心跳；15 秒频率足够，能把后台 trimmed() 的全量过滤次数降到三分之一。
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if DDPlayback.shared.appIsActive { saveSession() }
         }
         .onChange(of: cacheCount) { _, _ in focusCurrent() }

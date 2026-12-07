@@ -24,13 +24,26 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
 
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 安装 aria2（VLCKit 下载加速，装不上不影响构建）
+        continue-on-error: true
+        run: brew install aria2
+
+      # 缓存解压后的 xcframework：命中后 fetch-vlckit.sh 直接跳过下载，627MB 只下一次。
+      # key 带版本号，上游换版本时改这里即可强制重下。
+      # 注意：必须在下载步骤之前恢复，否则下载时读不到缓存。
+      - name: 恢复 VLCKit 缓存
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit.xcframework
+          key: vlckit-4.0.0v4-xcframework-v1
+
       - name: 下载 VLCKit 二进制（约 627MB）
         run: |
           chmod +x scripts/fetch-vlckit.sh
           ./scripts/fetch-vlckit.sh
-
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
 
       - name: 生成 Xcode 工程
         run: xcodegen generate

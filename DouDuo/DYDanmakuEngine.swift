@@ -255,9 +255,14 @@ final class DYDanmakuEngineView: UIView {
         lastT = t
     }
 
+    /// 是否还在窗口里。只用标记、不在 stop() 里直接读 `window`：
+    /// stop() 会被 `deinit` 和 `dismantleUIView` 调用，那时碰 UIKit 视图状态并不稳妥。
+    private var inWindow = false
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { stop() } else if clock.playing && hasWork { start() }
+        inWindow = window != nil
+        if !inWindow { stop() } else if clock.playing && hasWork { start() }
     }
 
     private func start() {
@@ -275,6 +280,19 @@ final class DYDanmakuEngineView: UIView {
         #if DEBUG
         if link != nil { DDDanmakuIdleStat.stops += 1 }
         #endif
+        // 切后台 / 被评论或设置盖住 / 截屏：系统会对整个 view hierarchy 做快照。
+        // 只 invalidate DisplayLink 不够 —— 已挂在 layer 上的 position.x 动画仍在渲染服务
+        // 上满速跑，跟快照抢资源，表现为「返回桌面卡」。这里先把在飞弹幕定格在当前视觉
+        // 位置，并把 motionPlaying 置 false，下次 render 检测到播放状态变化会按新时间重挂。
+        // 只在「还在窗口里」时定格：离开窗口（页面被销毁、dismantleUIView、deinit）时层马上
+        // 就要一起释放，再去提交一次 CATransaction 纯属浪费。
+        if inWindow, !flying.isEmpty {
+            let t = clock.now(Date())
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for f in flying { freeze(f, at: t) }
+            CATransaction.commit()
+            motionPlaying = false
+        }
         link?.invalidate(); link = nil
     }
 
@@ -500,9 +518,11 @@ final class DYDanmakuEngineView: UIView {
 
     /// 主线程写入缓存（含淘汰）。后台渲染完回主线程调这个，字典只在主线程读写，无数据竞争。
     private func store(_ cg: CGImage, _ box: CGSize, for id: String) {
-        // 满 800 只淘汰最早的一半，平滑回收；在屏 layer 已持有 CGImage，淘汰不影响显示。
-        if images.count > 800 {
-            let drop = min(400, imageOrder.count)
+        // 满 300 只淘汰最早的一半，平滑回收；在屏 layer 已持有 CGImage，淘汰不影响显示。
+        // 12-07：上限从 800 降到 300。单条弹幕位图宽度可达几百像素（3x）且带 NSShadow 投影，
+        // 800 张实测能占到近 100MB；同一条视频的弹幕通常只有几十条，缓存到 800 基本没有命中收益。
+        if images.count > 300 {
+            let drop = min(150, imageOrder.count)
             for k in imageOrder.prefix(drop) { images.removeValue(forKey: k); sizes.removeValue(forKey: k) }
             imageOrder.removeFirst(drop)
         }
