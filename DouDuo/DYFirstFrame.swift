@@ -11,13 +11,14 @@ enum DYFirstFrame {
     private static var pending: Set<String> = []
 
     /// 原来 mem 没有任何上限，每刷一条就加一张 720×1280 解码图且从不清理。
-    /// 按字节计费：8 张约 25~30MB，切后台/截图时不会再占着大块内存。
+    /// 按字节计费：12-09 从 8 张/30MB 降到 5 张/20MB，只保留当前及紧邻几条，
+    /// 切后台/截图时少占一块；淘汰后回退到网络封面，不再重复解首帧。
     private static var configured = false
     private static func configureIfNeeded() {
         guard !configured else { return }
         configured = true
-        mem.countLimit = 8
-        mem.totalCostLimit = 30 * 1024 * 1024
+        mem.countLimit = 5
+        mem.totalCostLimit = 20 * 1024 * 1024
     }
     /// 解码队列：并发 2，避免抢当前视频的带宽
     private static let queue = DispatchQueue(label: "douduo.firstframe", qos: .utility, attributes: .concurrent)

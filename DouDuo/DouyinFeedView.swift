@@ -2900,6 +2900,17 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     minimalMenuRow("我的", "person.crop.circle", id: "douyin.module.mine") {
                         showMine = true
                     }
+                    // 12-09：菜单直达「我的 · 喜欢 / 收藏」。
+                    // DYMineScreen 的 kind 初值取自 cachedKind，onAppear 会 ensure 对应列表，
+                    // 所以这里先设好再弹页即可落在指定选项卡，不用给页面加新参数。
+                    minimalMenuRow("喜欢", "heart", id: "douyin.module.mine.like") {
+                        DYMineScreen.cachedKind = .like
+                        showMine = true
+                    }
+                    minimalMenuRow("收藏", "star", id: "douyin.module.mine.collect") {
+                        DYMineScreen.cachedKind = .collect
+                        showMine = true
+                    }
                 }
                 .padding(.vertical, 8)
                 .frame(minWidth: 170)

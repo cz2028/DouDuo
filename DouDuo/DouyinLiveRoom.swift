@@ -137,6 +137,8 @@ final class DYLiveModel: ObservableObject {
     private var audioInterrupted = false
     /// 音频会话被交还过。视频可能还在，但 VLC 的音频输出已经拆掉。
     private var sessionReleased = false
+    /// 失焦阶段先静过音。若这次只是下拉通知中心、没有真正进后台，恢复时要手动还原用户偏好。
+    private var inactiveMuted = false
     private var interruptionObserver: NSObjectProtocol?
     /// 进入后台时输入模块已读字节。demux 计数会消化旧缓冲，不能当作新数据。
     private var inputReadAtBackground: Int64 = 0
@@ -322,7 +324,18 @@ final class DYLiveModel: ObservableObject {
 
     private func suspendForBackground() {
         let reason = DDPlayback.shared.pauseReason
-        if reason == .inactive || !visible { return }
+        if reason == .inactive || !visible {
+            // 上滑/下拉通知中心那一刻先把直播声音掐掉。原来 .inactive 直接 return，
+            // 声音要等 didEnterBackground（转场动画结束）才停，听起来像"返回桌面还要等一会"。
+            // 后台声音开着时保持出声；这里只静音、不动流，进后台后仍走原来的停流/重连策略。
+            if reason == .inactive, visible, !inactiveMuted,
+               DYLivePlaybackGate.backgroundOutputMuted(userMuted: muted, backgroundSound: backgroundSoundEnabled) {
+                inactiveMuted = true
+                vlc.outputMuted = true
+                vlc.mediaPlayer.audio?.isMuted = true
+            }
+            return
+        }
         if reason == .cover {
             guard !suspended else { return }
             suspended = true
@@ -368,6 +381,12 @@ final class DYLiveModel: ObservableObject {
 
     private func resumeFromBackground() {
         if DDPlayback.shared.coverHold { return }
+        // 只失焦（通知中心/控制中心）没进后台时，recovery 会返回 already-foreground 直接忽略，
+        // 不会走到 applyForegroundAudio —— 这里手动还原，免得回来一直没声音。
+        if inactiveMuted {
+            inactiveMuted = false
+            if !stoppedForBackground { applyForegroundAudio(reopenTrack: false) }
+        }
         if stoppedForBackground {
             let action = DYLivePlaybackGate.silenceResume(
                 visible: visible, hasRoom: roomRef != nil, coverHold: false, pending: true)

@@ -36,8 +36,9 @@ final class DYChatSnapshotCache {
 
     private init() {
         // 原来是 40 张整屏图且只按张数限制，没有字节上限；截图/切后台时这块可能占几百 MB。
-        memory.countLimit = 12
-        memory.totalCostLimit = 40 * 1024 * 1024
+        // 12-09：12 张/40MB → 8 张/24MB。磁盘原件保留，淘汰后点进会话从磁盘秒读。
+        memory.countLimit = 8
+        memory.totalCostLimit = 24 * 1024 * 1024
     }
 
     private static func cost(of img: UIImage) -> Int {

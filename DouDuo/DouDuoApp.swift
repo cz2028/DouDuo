@@ -2,22 +2,33 @@ import SwiftUI
 import UIKit
 import AVFoundation
 
-/// 内存警告时主动丢掉「可重建」的图片缓存，避免 iOS 27 在截图/切应用时被迫做内存压缩。
+/// 内存警告 / 系统截图时主动丢掉「可重建」的图片缓存，避免 iOS 27 被迫做内存压缩。
 /// 磁盘缓存保留，下一帧从后台读回即可。
 private enum DYMemoryPressureGuard {
-    private static var token: NSObjectProtocol?
+    private static var memToken: NSObjectProtocol?
+    private static var screenshotToken: NSObjectProtocol?
     static func install() {
-        guard token == nil else { return }
-        token = NotificationCenter.default.addObserver(
+        guard memToken == nil else { return }
+        memToken = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { _ in
-            Task { @MainActor in
-                DYFirstFrame.clearMemory()
-                ImageCache.shared.clearMemory()
-                DYChatSnapshotCache.shared.clearMemory()
-                // 屏幕外的预热解码会话也一起放掉：它们只是热备，重建成本远低于被系统压缩一次
-                DYPreloader.trimAll()
-            }
+        ) { _ in releaseRebuildableCaches(includePreloadSlots: true) }
+        // 12-09：截图通知在快照完成后才到，对「快照瞬间」无能为力，但系统接下来要显示
+        // 缩略图动画并可能压缩内存；此时把可重建的内存缓存放掉，缩略图停留那几秒不再
+        // 跟一大堆图片/首帧位图抢内存，实测那种「截完卡几秒」的尾巴能明显缩短。
+        // 磁盘缓存一律保留，下一帧从后台读回即可，不影响显示。
+        // 注意：这里不卸视频预热槽——截图后常会接着滑下一条，卸了反而要重建、更慢。
+        screenshotToken = NotificationCenter.default.addObserver(
+            forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main
+        ) { _ in releaseRebuildableCaches(includePreloadSlots: false) }
+    }
+
+    private static func releaseRebuildableCaches(includePreloadSlots: Bool) {
+        Task { @MainActor in
+            DYFirstFrame.clearMemory()
+            ImageCache.shared.clearMemory()
+            DYChatSnapshotCache.shared.clearMemory()
+            // 只有真内存警告才卸屏幕外的预热解码会话；截图后还要继续滑，留着它们
+            if includePreloadSlots { DYPreloader.trimAll() }
         }
     }
 }
@@ -27,6 +38,8 @@ private enum DYMemoryPressureGuard {
 final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
     func applicationWillResignActive(_ application: UIApplication) {
         DDPlayback.shared.pauseForInactivity()
+        // 声音必须在转场那一刻就停，不能等 didEnterBackground（转场结束后才回调）。
+        DDPlayback.shared.stopAudioOnResign()
     }
     func applicationDidEnterBackground(_ application: UIApplication) {
         DDPlayback.shared.pauseAll()

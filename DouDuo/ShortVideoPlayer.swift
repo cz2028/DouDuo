@@ -147,6 +147,24 @@ final class DDPlayback {
         if _pauseReason == .inactive { _pauseReason = previous }
         lock.unlock()
     }
+    /// 失焦瞬间停声。`pauseForInactivity` 已暂停 AVPlayer 和 playerNode，但音频引擎和
+    /// 静音保活引擎原来要等 didEnterBackground（转场动画结束）才停，听起来像"返回桌面还要等一会"。
+    /// 派发到主队列的下一轮：避开系统做快照的那一帧，但仍远早于 didEnterBackground。
+    /// 后台播放开着、或有人明确要保留会话（画中画/直播后台声音）时不碰。
+    func stopAudioOnResign() {
+        guard !Self.bgPlay else { return }
+        lock.lock()
+        let retainers = Array(sessionRetainers.values)   // 闭包会回调 DDPlayback.coverHold，必须出锁再执行
+        lock.unlock()
+        guard !retainers.contains(where: { $0() }) else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                DDAudioEngineHub.shared.pauseAll()
+                DDAudioKeepAlive.release()
+            }
+        }
+    }
+
     func pauseAll(reason: DDPlaybackPauseReason = .background) {
         pauseAll(reason: reason, countLegacyCover: true)
     }

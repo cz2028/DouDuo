@@ -518,11 +518,12 @@ final class DYDanmakuEngineView: UIView {
 
     /// 主线程写入缓存（含淘汰）。后台渲染完回主线程调这个，字典只在主线程读写，无数据竞争。
     private func store(_ cg: CGImage, _ box: CGSize, for id: String) {
-        // 满 300 只淘汰最早的一半，平滑回收；在屏 layer 已持有 CGImage，淘汰不影响显示。
-        // 12-07：上限从 800 降到 300。单条弹幕位图宽度可达几百像素（3x）且带 NSShadow 投影，
-        // 800 张实测能占到近 100MB；同一条视频的弹幕通常只有几十条，缓存到 800 基本没有命中收益。
-        if images.count > 300 {
-            let drop = min(150, imageOrder.count)
+        // 满 150 只淘汰最早的一半，平滑回收；在屏 layer 已持有 CGImage，淘汰不影响显示。
+        // 12-07：上限从 800 降到 300。12-09 再降到 150：单条 @3x 位图可达 200~450KB，
+        // 300 张估 60~70MB，是截图/切后台时的隐藏大头；同一条视频同屏弹幕只有几十条，
+        // 缓存 150 足够命中，再多是纯占内存。
+        if images.count > 150 {
+            let drop = min(75, imageOrder.count)
             for k in imageOrder.prefix(drop) { images.removeValue(forKey: k); sizes.removeValue(forKey: k) }
             imageOrder.removeFirst(drop)
         }

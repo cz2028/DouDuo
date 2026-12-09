@@ -30,9 +30,9 @@ final class ImageCache {
 
     init() {
         cache.countLimit = 200
-        // 200MB 会让截图/切后台时系统内存压缩更吃力；100MB 对列表滚动已足够，
-        // 磁盘缓存仍是 500MB，命中后从后台读盘补齐。
-        cache.totalCostLimit = 100 * 1024 * 1024 // 100MB
+        // 12-09：100MB → 60MB。这部分是截图/切后台时系统内存压缩的直接负担；
+        // 60MB 对列表滚动仍够，磁盘缓存保持 500MB，溢出命中从后台读盘补齐。
+        cache.totalCostLimit = 60 * 1024 * 1024 // 60MB
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         diskDir = caches.appendingPathComponent("ImageCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
