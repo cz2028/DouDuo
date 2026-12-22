@@ -174,6 +174,8 @@ struct DYConceptNavCapsule: View {
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
     @State private var moreOpen = false
+    /// 12-22：⋯ 长按 = 收起/展开整列。收起时只留 ⋯ 一格当把手（否则收起后没法再长按展开）。
+    @State private var railFolded = false
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
     /// 胶囊底色浅（白 / 黄 / 浅色自定义）时图标换深色
@@ -191,6 +193,8 @@ struct DYConceptNavCapsule: View {
     private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: () -> Void }
 
     private var entries: [Entry] {
+        // 收起后只留 ⋯ 一格当把手：既能再次长按展开，又不挡画面
+        if railFolded { return [moreEntry] }
         var out: [Entry] = []
         if showsChannels {
             // 推荐固定最上、更多固定最下；中间三格按设置「导航胶囊图标」来
@@ -441,13 +445,28 @@ struct DYConceptNavCapsule: View {
             .opacity(touch?.current == i ? 0 : 1)
             .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.navItemHeight)
             .contentShape(Rectangle())
-        Button(action: e.action) { glyph }
-            .buttonStyle(.plain)
-            .accessibilityLabel(e.title)
-            .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more"
-                                     : e.id.contains(".") ? "nav.\(e.id)" : "douyin.concept.\(e.id)")
-            .accessibilityValue(e.id == "more" ? (moreOpen ? "已展开" : "") : "")
-            .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
+        // ⋯ 这一格：长按切换按钮列收起/展开，点击仍走原 action（开更多面板）。
+        // 其余格子保持 Button 原样，避免整列都挂自定义手势影响滑动切格。
+        Group {
+            if e.id == "more" {
+                glyph.modifier(DDPressHold(
+                    threshold: 0.35,
+                    onHoldChanged: { holding in
+                        guard holding else { return }
+                        setMore(false)
+                        withAnimation(.easeOut(duration: 0.2)) { railFolded.toggle() }
+                    },
+                    onPressChanged: { _ in },
+                    onTap: { e.action() }))
+            } else {
+                Button(action: e.action) { glyph }.buttonStyle(.plain)
+            }
+        }
+        .accessibilityLabel(e.title)
+        .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more"
+                                 : e.id.contains(".") ? "nav.\(e.id)" : "douyin.concept.\(e.id)")
+        .accessibilityValue(e.id == "more" ? (railFolded ? "已收起" : moreOpen ? "已展开" : "")
+                            : e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
     }
 
     /// 放大镜：指下那一格的图标放大显示在一颗玻璃圆里，左边跟一块文字

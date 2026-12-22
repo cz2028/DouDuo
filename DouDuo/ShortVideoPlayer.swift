@@ -317,13 +317,19 @@ final class PageLife {
     static let shared = DDRailProgress()
     @Published var fraction: Double = 0
     @Published var seeking = false
+    /// 文案底部进度条要显示的时间：当前 / 总时长（秒）。只有当前页写，跟随 fraction 同一节奏发布。
+    @Published var current: Double = 0
+    @Published var duration: Double = 0
     var ownerID = ""
-    func update(id: String, fraction: Double, seeking: Bool) {
+    func update(id: String, fraction: Double, seeking: Bool, current: Double? = nil, duration: Double? = nil) {
         ownerID = id
         let f = fraction.isFinite ? max(0, min(1, fraction)) : 0
         // 0.5% 以内的变化不发布，避免每 0.25s 都重绘整个屏幕层
         if abs(f - self.fraction) > 0.005 || f == 0 || f == 1 { self.fraction = f }
         if self.seeking != seeking { self.seeking = seeking }
+        // 时间只在整秒变化时发布，别让文案区每 0.25s 跟着重绘
+        if let c = current, c.isFinite, Int(c) != Int(self.current) { self.current = c }
+        if let d = duration, d.isFinite, d != self.duration { self.duration = d }
     }
 }
 
@@ -1115,7 +1121,8 @@ struct PlayerPage: View {
     private func pushRailProgress() {
         guard isActive, progressOnRail || DYImmersiveState.shared.on else { return }
         let pos = seeking ? seekPreview : current
-        DDRailProgress.shared.update(id: id, fraction: duration > 0 ? pos / duration : 0, seeking: seeking)
+        DDRailProgress.shared.update(id: id, fraction: duration > 0 ? pos / duration : 0, seeking: seeking,
+                                     current: pos, duration: duration)
     }
 
     /// 播放中改速度：起播一律原生声音；播放中交给 seamAudio.setRate，原生时就地交接给独立引擎（不断声），

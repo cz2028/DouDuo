@@ -2892,7 +2892,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onMessages: { messagesStartOnMine = false; showMessages = true },
                                 onMine: { openMineFromMenu() },
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
-                                moreItems: conceptRailMoreItems, progressRing: tab != .live,
+                                // 12-22：进度环移到文案底部（DYCaptionProgress），胶囊外圈不再画
+                                moreItems: conceptRailMoreItems, progressRing: false,
                                 onLeft: capsuleOnLeft)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
@@ -2983,7 +2984,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// 极简模式：视频进度画成包住圆形入口的外圈。从 12 点方向顺时针走；拖动进度时变粗变亮。
     /// 进度每 0.25 秒更新一次：只让这颗小视图订阅 DDRailProgress，别挂在根视图上（否则整屏跟着重算，1.3.13 卡顿主因）。
     private var railProgressRing: some View {
-        DDRailProgressRing(show: chromeMode.usesRail && tab != .live,
+        // 12-22：进度已移到文案底部的 DYCaptionProgress，右侧入口不再画环
+        DDRailProgressRing(show: false,
                            fg: theme.media.onMedia.color(for: scheme))
     }
 
@@ -3056,7 +3058,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     private var moduleCircleLabel: some View {
-        let ringOn = chromeMode.usesRail && tab != .live
+        // 12-22：进度环移到文案底部，模块入口不需要再给外圈留 8pt
+        let ringOn = false
         let glass: CGFloat = ringOn ? DDRailMetrics.entryDiameter - 8 : DDRailMetrics.entryDiameter
         return ZStack {
             Image(systemName: tab.symbol)
@@ -3317,6 +3320,45 @@ private struct DDRailProgressRing: View {
 
 enum DDRailMetrics {
     static let entryDiameter: CGFloat = DYRailCapsule.width
+}
+
+/// 文案底部的一行进度：细进度条 + 当前时间 / 总时长。
+/// 独立订阅 DDRailProgress（每 0.25s 只重画这一小条），不挂到根视图，避免整屏跟着重算。
+/// 只读：拖动快进仍走播放器的横滑手势，和原来的右侧进度环行为一致。
+private struct DYCaptionProgress: View {
+    let fg: Color
+    @ObservedObject private var progress = DDRailProgress.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(fg.opacity(0.22))
+                    Capsule().fill(fg.opacity(0.9))
+                        .frame(width: g.size.width * max(progress.fraction, 0.001))
+                }
+                .frame(height: 2.5)
+            }
+            .frame(height: 2.5)
+            HStack(spacing: 4) {
+                Text(Self.formatTime(progress.current))
+                Text("/")
+                Text(Self.formatTime(progress.duration))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(fg.opacity(0.75))
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("视频进度")
+        .accessibilityValue("\(Self.formatTime(progress.current)) / \(Self.formatTime(progress.duration))")
+    }
+
+    private static func formatTime(_ s: Double) -> String {
+        guard s.isFinite, s > 0 else { return "0:00" }
+        let t = Int(s)
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
 }
 
 /// 按住 ≥ threshold 秒算「长按」，抬手前一直保持；不满 threshold 抬手算「单击」。
@@ -4871,6 +4913,12 @@ struct DYUpstreamVideoPage: View {
                                   inlineToggle: true)
             }
             // 不放音乐行：同款音乐的作品列表接口（music/aweme）被风控拦着，点了也去不了
+            // 简洁 / 极简 / 概念：进度从右侧入口外圈移到文案底部，带当前时间与总时长。
+            // 只当前页显示（progress 单例只有当前页写），图集没有时长不显示；默认模式已有底部进度条，不重复。
+            if chromeMode.usesRail && item.images.isEmpty && isCurrent {
+                DYCaptionProgress(fg: fg)
+                    .padding(.top, 3)
+            }
         }
         .themeShadow(.mediaLabel)
     }
@@ -4895,8 +4943,8 @@ struct DYUpstreamVideoPage: View {
         .padding(.horizontal, hSize == .compact ? 9 : 0)
     }
 
-    /// 简洁 / 极简：点开的视频（搜索、博主主页、我的、消息）没有底部进度条，
-    /// 进度画在返回键外圈——跟首页模块入口同一颗进度环（同尺寸、同线宽、同颜色）。
+    /// 简洁 / 极简：点开的视频（搜索、博主主页、我的、消息）的返回键。
+    /// 12-22：进度已统一移到文案底部的 DYCaptionProgress，返回键外圈不再画环。
     private func backButton(_ fg: Color, _ onBack: @escaping () -> Void) -> some View {
         ZStack {
             Button(action: onBack) {
@@ -4908,9 +4956,7 @@ struct DYUpstreamVideoPage: View {
             }
             .buttonStyle(.plain)
             .ddMediaGlassCircle()   // 亮色模式下视频上的玻璃控件仍保持暗色
-            if chromeMode.usesRail && !usesOfflineFile {
-                DDRailProgressRing(show: isCurrent, fg: fg)
-            }
+            // 12-22：进度环移到文案底部，返回键外圈不再画
         }
         .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
         .accessibilityElement(children: .combine)
