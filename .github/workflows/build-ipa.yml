@@ -13,10 +13,9 @@ permissions:
 
 jobs:
   build:
-    # xcode-27-xlarge 与 xcode-27 同为 GitHub 官方镜像（自带 Xcode 27 / iOS 27 SDK），
-    # 但 xlarge 按分钟计费、队列几乎不排队。12-22 免费 xcode-27 连续 3 次排队 15 分钟
-    # 拿不到 runner 被取消，故临时改用 xlarge 出包。
-    runs-on: xcode-27-xlarge
+    # 免费 xcode-27：公开仓库标准 runner，不消耗额度。12-22 曾连续 3 次排队无资源，
+    # 但额度已尽、xlarge 需付费，故改回免费标签继续抢。
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
