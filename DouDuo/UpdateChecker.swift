@@ -99,13 +99,8 @@ enum DDUpdateChecker {
         return false
     }
 
-    /// 启动时调用：有新版本且这个版本没被关掉过，就返回它
-    static func check() async -> DDUpdate? {
-        guard let remote = await latest() else { return nil }
-        guard isNewer(remote.version, than: currentVersion) else { return nil }
-        guard dismissedVersion != remote.version else { return nil }
-        return remote
-    }
+    /// 启动时调用：本 fork 独立发版，版本号低于上游，不再做远端查新，避免频繁弹「有新版本」
+    static func check() async -> DDUpdate? { nil }
 
     static func dismiss(_ update: DDUpdate) { dismissedVersion = update.version }
 

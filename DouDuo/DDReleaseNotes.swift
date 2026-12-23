@@ -175,7 +175,7 @@ struct DDReleaseNotesModifier: ViewModifier {
                     if ok { sheet = .whatsNew(v) }
                     return
                 }
-                if let u = await DDUpdateChecker.check() { sheet = .update(u) }
+                // 本 fork 独立发版，启动不再查远端新版本（见 DDUpdateChecker.check）
             }
             .sheet(item: Binding(get: { sheet.map(DDSheetBox.init) }, set: { if $0 == nil { closed() } })) { box in
                 DDReleaseNotesSheet(mode: box.mode, onUpdate: {
