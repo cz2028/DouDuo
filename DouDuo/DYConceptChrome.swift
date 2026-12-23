@@ -87,6 +87,7 @@ enum DYConceptNavSlots {
         Option(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack"),
         Option(id: DYOrientationLock.moreIdentifier, title: "锁横屏", icon: "lock.rotation"),
         Option(id: "douyin.concept.speed", title: "倍速", icon: "speedometer"),
+        Option(id: "douyin.concept.doubleTapComments", title: "双击评论", icon: "ellipsis.bubble"),
         Option(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown"),
         Option(id: "douyin.settings", title: "设置", icon: "gearshape"),
     ]
@@ -170,6 +171,12 @@ struct DYConceptNavCapsule: View {
     var onSettings: (() -> Void)? = nil
     /// 胶囊靠屏幕左缘显示（设置里切换；默认靠右）
     var onLeft = false
+    /// ⋯ 按钮列里追加的「双击开评论 / 倍速」入口（仅概念模式首页注入）
+    var onDoubleTapComments: (() -> Void)? = nil
+    var doubleTapCommentsOn = false
+    var onCycleRate: (() -> Void)? = nil
+    var rateLabel = "倍速"
+    var rateOn = false
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
@@ -201,6 +208,7 @@ struct DYConceptNavCapsule: View {
             out.append(Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
                              selected: channel == .recommend, action: { onChannel(.recommend) }))
             out += slotIDs.compactMap(slotEntry)
+            out += extraRailEntries
             out.append(moreEntry)
             return out
         } else if channel == nil {
@@ -236,12 +244,29 @@ struct DYConceptNavCapsule: View {
         Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(!moreOpen) })
     }
 
+    /// ⋯ 长按展开后常驻的两格：双击开评论开关、倍速切换（已在自定义槽位里的不重复）
+    private var extraRailEntries: [Entry] {
+        var out: [Entry] = []
+        if let onDoubleTapComments, !slotIDs.contains("douyin.concept.doubleTapComments") {
+            out.append(Entry(id: "douyin.concept.doubleTapComments", title: "双击开评论", icon: "ellipsis.bubble",
+                             selected: doubleTapCommentsOn, action: onDoubleTapComments))
+        }
+        if let onCycleRate, !slotIDs.contains("douyin.concept.speed") {
+            out.append(Entry(id: "douyin.concept.speed", title: rateLabel, icon: "speedometer",
+                             selected: rateOn, action: onCycleRate))
+        }
+        return out
+    }
+
     /// 自定义格：内置三项直接用；其余取「更多」面板里同 id 的格子（当前页面没有这个格子就空着）
     private func slotEntry(_ id: String) -> Entry? {
         switch id {
         case "live": return liveEntry
         case "messages": return messagesEntry
         case "mine": return mineEntry
+        case "douyin.concept.doubleTapComments":
+            return Entry(id: "douyin.concept.doubleTapComments", title: "双击开评论", icon: "ellipsis.bubble",
+                         selected: doubleTapCommentsOn, action: { onDoubleTapComments?() })
         default:
             guard let item = moreItems.first(where: { $0.id == id }) else { return nil }
             return Entry(id: id, title: item.title, icon: item.icon, selected: item.isOn == true, action: {
@@ -254,7 +279,7 @@ struct DYConceptNavCapsule: View {
     /// 「更多」面板实际显示的格子：已放到胶囊上的不重复；被换下来的直播 / 信息 / 我的排到最前
     private var panelItems: [DYConceptMoreItem] {
         guard showsChannels else { return moreItems }
-        let used = Set(slotIDs)
+        let used = Set(slotIDs + extraRailEntries.map(\.id))
         var lifted: [DYConceptMoreItem] = []
         if !used.contains("live") {
             lifted.append(DYConceptMoreItem(id: "douyin.concept.live", title: "直播", icon: liveEntry.icon) { onChannel(.live) })
@@ -408,7 +433,8 @@ struct DYConceptNavCapsule: View {
                 .onEnded { v in
                     // 原地点按交给格子自己的按钮；滑到别的格再松手才由这里触发
                     let from = index(v.startLocation.y), to = index(v.location.y)
-                    guard from != to, abs(v.location.x - DYConceptMetrics.width / 2) < 70 else { return }
+                    guard from != to, list.indices.contains(to),
+                          abs(v.location.x - DYConceptMetrics.width / 2) < 70 else { return }
                     list[to].action()
                 }
         )
@@ -472,7 +498,8 @@ struct DYConceptNavCapsule: View {
     /// 放大镜：指下那一格的图标放大显示在一颗玻璃圆里，左边跟一块文字
     @ViewBuilder
     private func lens(_ list: [Entry]) -> some View {
-        if let t = touch {
+        // 长按折叠时 entries 会立刻缩短，而 @GestureState touch 保有旧索引，必须判越界
+        if let t = touch, list.indices.contains(t.current) {
             let e = list[t.current]
             let d: CGFloat = 54
             HStack(spacing: 6) {

@@ -2190,6 +2190,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     private let peek = DDPeekInfo.shared
     /// 播放速度（更多 → 倍速）：全局速度，长按锁定只作用于单条视频，不写这里
     @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
+    /// 双击视频打开评论（关：双击点赞）；入口在 ⋯ 长按展开的按钮列里
+    @AppStorage("douyin_double_tap_comments_v1") private var doubleTapCommentsOn = false
     @State var noticeUnread = 0
     @State private var wideToken = UUID()
 
@@ -2892,8 +2894,16 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onMessages: { messagesStartOnMine = false; showMessages = true },
                                 onMine: { openMineFromMenu() },
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
-                                // 12-22：进度环移到文案底部（DYCaptionProgress），胶囊外圈不再画
+                                // 12-22：进度环移到点赞数值排顶部，胶囊外圈不再画
                                 moreItems: conceptRailMoreItems, progressRing: false,
+                                onDoubleTapComments: {
+                                    doubleTapCommentsOn.toggle()
+                                    DYActionHUD.toggled("双击开评论", doubleTapCommentsOn)
+                                },
+                                doubleTapCommentsOn: doubleTapCommentsOn,
+                                onCycleRate: cycleConceptRate,
+                                rateLabel: playbackRate == 1 ? "倍速" : String(format: "%g×", playbackRate),
+                                rateOn: playbackRate != 1,
                                 onLeft: capsuleOnLeft)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
@@ -3259,7 +3269,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                            collected: feed.collected.contains(item.id),
                            onLike: { toggleLike(item.id, force: nil) },
                            onCollect: { toggleCollect(item.id) },
-                           onDoubleTap: { toggleLike(item.id, force: true) },
+                           onDoubleTap: {
+                               if doubleTapCommentsOn { showComments.toggle() }
+                               else { toggleLike(item.id, force: true) }
+                           },
                            onComments: { showComments.toggle() },
                            onSearch: { openSearch() },
                            onAuthor: { authorTarget = item.author },
@@ -4615,6 +4628,7 @@ struct DYUpstreamVideoPage: View {
     @AppStorage("douyin_autoplay_v1") private var autoNext = false
     @AppStorage("douyin_muted_v1") private var muted = false
     @AppStorage("douyin_bg_play_v1") private var bgPlay = false
+    @AppStorage("douyin_double_tap_comments_v1") private var doubleTapComments = false
     @State private var heart = false
     @State private var shareCoversOfflineVideo = false
     /// 概念简洁：转发对话框开着没有、分享键在屏幕上的位置（对话框的尖角指着它）
@@ -4679,6 +4693,7 @@ struct DYUpstreamVideoPage: View {
                                         onEnded: autoNext ? onEnded : nil,
                                         onDoubleTap: {
                                             onDoubleTap()
+                                            guard !doubleTapComments else { return }
                                             heart = true
                                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
                                         },
@@ -4706,6 +4721,7 @@ struct DYUpstreamVideoPage: View {
                                muted: muted,
                                onDoubleTap: {
                                    onDoubleTap()
+                                   guard !doubleTapComments else { return }
                                    heart = true
                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
                                })
@@ -4913,9 +4929,8 @@ struct DYUpstreamVideoPage: View {
                                   inlineToggle: true)
             }
             // 不放音乐行：同款音乐的作品列表接口（music/aweme）被风控拦着，点了也去不了
-            // 简洁 / 极简 / 概念：进度从右侧入口外圈移到文案底部，带当前时间与总时长。
-            // 只当前页显示（progress 单例只有当前页写），图集没有时长不显示；默认模式已有底部进度条，不重复。
-            if chromeMode.usesRail && item.images.isEmpty && isCurrent {
+            // 非 TikTok 概念版：进度条在文案底部；TikTok 概念版已移到点赞数值排顶部（见 infoAndActions）
+            if chromeMode.usesRail && !chromeMode.bottomActions && item.images.isEmpty && isCurrent {
                 DYCaptionProgress(fg: fg)
                     .padding(.top, 3)
             }
@@ -5018,7 +5033,13 @@ struct DYUpstreamVideoPage: View {
         if chromeMode.bottomActions {
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 info(fg)
-                bottomActionBar(fg)
+                VStack(spacing: 6) {
+                    // 进度条 + 当前/总时长：贴在点赞 / 评论 / 收藏 / 转发数值排的顶部
+                    if item.images.isEmpty && isCurrent {
+                        DYCaptionProgress(fg: fg)
+                    }
+                    bottomActionBar(fg)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
