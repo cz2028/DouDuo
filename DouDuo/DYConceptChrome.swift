@@ -148,6 +148,12 @@ struct DYConceptNavSlotsScreen: View {
     }
 }
 
+/// ⋯ 长按折叠状态：导航胶囊与视频页点赞按钮排共用，折叠时只留进度条。
+@MainActor final class DYConceptFoldState: ObservableObject {
+    static let shared = DYConceptFoldState()
+    @Published var folded = false
+}
+
 @available(iOS 27.1, *)
 struct DYConceptNavCapsule: View {
     /// 当前频道；不在首页时为 nil（推荐、直播都不高亮）
@@ -181,8 +187,8 @@ struct DYConceptNavCapsule: View {
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
     @State private var moreOpen = false
-    /// 12-22：⋯ 长按 = 收起/展开整列。收起时只留 ⋯ 一格当把手（否则收起后没法再长按展开）。
-    @State private var railFolded = false
+    /// 12-22：⋯ 长按 = 收起/展开整列。收起时只留 ⋯ 一格当把手（否则收起后没法再长按展开），视频页同步隐藏点赞排。
+    @ObservedObject private var fold = DYConceptFoldState.shared
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
     /// 胶囊底色浅（白 / 黄 / 浅色自定义）时图标换深色
@@ -201,7 +207,7 @@ struct DYConceptNavCapsule: View {
 
     private var entries: [Entry] {
         // 收起后只留 ⋯ 一格当把手：既能再次长按展开，又不挡画面
-        if railFolded { return [moreEntry] }
+        if fold.folded { return [moreEntry] }
         var out: [Entry] = []
         if showsChannels {
             // 推荐固定最上、更多固定最下；中间三格按设置「导航胶囊图标」来
@@ -480,7 +486,7 @@ struct DYConceptNavCapsule: View {
                     onHoldChanged: { holding in
                         guard holding else { return }
                         setMore(false)
-                        withAnimation(.easeOut(duration: 0.2)) { railFolded.toggle() }
+                        withAnimation(.easeOut(duration: 0.2)) { fold.folded.toggle() }
                     },
                     onPressChanged: { _ in },
                     onTap: { e.action() }))
@@ -491,7 +497,7 @@ struct DYConceptNavCapsule: View {
         .accessibilityLabel(e.title)
         .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more"
                                  : e.id.contains(".") ? "nav.\(e.id)" : "douyin.concept.\(e.id)")
-        .accessibilityValue(e.id == "more" ? (railFolded ? "已收起" : moreOpen ? "已展开" : "")
+        .accessibilityValue(e.id == "more" ? (fold.folded ? "已收起" : moreOpen ? "已展开" : "")
                             : e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
     }
 

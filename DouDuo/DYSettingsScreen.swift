@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// 完整设置页：「更多 → 设置」点进来。行样式与 GuoDuo 一致：苹果设置同款分组定色图标块、绿色开关 + 标题 / 小字说明 + 右侧控件。
-/// 当前视频相关的操作（转发 / 不感兴趣 / 下载 / 倍速 / 静音 / 听书 / 自动连播 / 发弹幕）和铺满宽度都在播放页菜单，这里不重复。
+/// 当前视频相关的操作（转发 / 不感兴趣 / 下载 / 静音 / 听书 / 自动连播 / 发弹幕）和铺满宽度都在播放页菜单，这里不重复；
+/// 全局播放倍速的自定义输入放在这里。
 struct DYSettingsScreen: View {
     /// 清缓存后让宿主把当前视频重新挂回播放器
     var onCacheCleared: () -> Void = {}
@@ -30,6 +31,9 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.adKey) private var feedAds = true
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
+    @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
+    @State private var showCustomRate = false
+    @State private var customRateText = ""
     @State private var danmakuExpanded = false
     @State private var twoFingerExpanded = false
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
@@ -166,6 +170,14 @@ struct DYSettingsScreen: View {
                     DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
                         Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.autoPip")
+                    }
+                    DDSettingRow(icon: "speedometer", tint: DDSettingTint.orange, title: "自定义倍速",
+                                 subtitle: "当前 \(DYPlaybackRates.title(playbackRate))×，可填 0.1 ~ 4.0") {
+                        Button("设置") {
+                            customRateText = String(format: "%g", playbackRate)
+                            showCustomRate = true
+                        }
+                        .accessibilityIdentifier("settings.customRate")
                     }
                 } header: { Text("播放") }
 
@@ -350,6 +362,16 @@ struct DYSettingsScreen: View {
                 }
             }
             .task { await loadCacheSize() }
+            .alert("自定义倍速", isPresented: $showCustomRate) {
+                TextField("0.1 ~ 4.0", text: $customRateText)
+                    .keyboardType(.decimalPad)
+                Button("取消", role: .cancel) {}
+                Button("确定") {
+                    if let r = DYPlaybackRates.parse(customRateText) { playbackRate = r }
+                }
+            } message: {
+                Text("输入 0.1 到 4.0 之间的倍速，例如 0.3、1.8、3.0。")
+            }
         }
     }
 

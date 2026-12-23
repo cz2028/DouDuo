@@ -2983,9 +2983,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                      isOn: capsuleLeftSetting, closes: false) { capsuleLeftSetting.toggle() }, at: 3)
         return out
     }
-    /// 概念简洁「更多」里的倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
+    /// 概念简洁「更多」里的倍速：点一下换一档（含设置里的自定义倍速），弹提示
     private func cycleConceptRate() {
-        let steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        var steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        if DYPlaybackRates.isCustom(playbackRate) { steps.insert(playbackRate, at: 0) }
         let i = steps.firstIndex(of: playbackRate) ?? 0
         playbackRate = steps[(i + 1) % steps.count]
         DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
@@ -4648,6 +4649,8 @@ struct DYUpstreamVideoPage: View {
     /// 设置「胶囊靠左」：互动按钮列 / 导航胶囊换到左缘，文案跟着让位
     private var capsuleOnLeft: Bool { capsuleLeftSetting }
     @ObservedObject private var peek = DDPeekInfo.shared
+    /// ⋯ 长按折叠时隐藏点赞/评论/收藏/转发按钮，仅保留进度条。
+    @ObservedObject private var fold = DYConceptFoldState.shared
     /// 长按加速时右侧按钮/作者区淡出；这些控件按住也能触发加速（见 DYHoldBoost）。
     @StateObject private var boost = DYBoostControl()
     private var immersive: DYImmersiveState { DYImmersiveState.shared }
@@ -4744,11 +4747,11 @@ struct DYUpstreamVideoPage: View {
                 DYAdaptiveActionRail { edge in
                     HStack(alignment: .bottom, spacing: 12) {
                         // 胶囊靠左：给按钮列让位的占位块换到左边，文案跟着右移
-                        if edge == .leading || (capsuleOnLeft && !chromeMode.bottomActions) { actionRail(fg, edge: edge) }
+                        if !fold.folded && (edge == .leading || (capsuleOnLeft && !chromeMode.bottomActions)) { actionRail(fg, edge: edge) }
                         if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { infoAndActions(fg).transition(.opacity) }
                         // TikTok 概念版：作者区 + 按钮排要撑满到导航胶囊左边，四格才能等宽；有 Spacer 会被它分走一半
                         if !chromeMode.bottomActions { Spacer(minLength: 0) }
-                        if edge == .trailing, !chromeMode.bottomActions, !capsuleOnLeft { actionRail(fg, edge: edge) }
+                        if !fold.folded, edge == .trailing, !chromeMode.bottomActions, !capsuleOnLeft { actionRail(fg, edge: edge) }
                     }
                     .padding(.horizontal, chromeSidePadding)
                     // TikTok 概念版右边没有按钮列，只给导航胶囊让位（胶囊宽 + 边距 + 8 的缝），按钮排能多出约 40pt
@@ -5038,7 +5041,7 @@ struct DYUpstreamVideoPage: View {
                     if item.images.isEmpty && isCurrent {
                         DYCaptionProgress(fg: fg)
                     }
-                    bottomActionBar(fg)
+                    if !fold.folded { bottomActionBar(fg) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5185,9 +5188,10 @@ struct DYUpstreamVideoPage: View {
         return out
     }
 
-    /// 倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
+    /// 倍速：点一下换一档（含设置里的自定义倍速），弹提示
     private func cycleRate() {
-        let steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        var steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        if DYPlaybackRates.isCustom(playbackRate) { steps.insert(playbackRate, at: 0) }
         let i = steps.firstIndex(of: playbackRate) ?? 0
         playbackRate = steps[(i + 1) % steps.count]
         DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
