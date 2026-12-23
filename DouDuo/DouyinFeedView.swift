@@ -2896,6 +2896,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
                                 // 12-22：进度环移到点赞数值排顶部，胶囊外圈不再画
                                 moreItems: conceptRailMoreItems, progressRing: false,
+                                onLeft: capsuleOnLeft,
                                 onDoubleTapComments: {
                                     doubleTapCommentsOn.toggle()
                                     DYActionHUD.toggled("双击开评论", doubleTapCommentsOn)
@@ -2903,8 +2904,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 doubleTapCommentsOn: doubleTapCommentsOn,
                                 onCycleRate: cycleConceptRate,
                                 rateLabel: playbackRate == 1 ? "倍速" : String(format: "%g×", playbackRate),
-                                rateOn: playbackRate != 1,
-                                onLeft: capsuleOnLeft)
+                                rateOn: playbackRate != 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
                 .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "nav"))
