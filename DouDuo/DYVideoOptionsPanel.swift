@@ -79,38 +79,7 @@ struct DYVideoOptionsPanel: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Label("倍速", systemImage: "speedometer")
                                 .font(.subheadline.weight(.semibold))
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(DYPlaybackRates.presets, id: \.self) { rate in
-                                        Button {
-                                            playbackRate = rate
-                                        } label: {
-                                            Text(DYPlaybackRates.title(rate))
-                                                .font(.subheadline.weight(abs(playbackRate - rate) < 0.01 ? .semibold : .regular))
-                                                .foregroundStyle(.primary)
-                                                .frame(width: 52, minHeight: 44)
-                                                .background(.black.opacity(abs(playbackRate - rate) < 0.01 ? 0.30 : 0.12), in: .capsule)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .accessibilityLabel(rate == 1 ? "正常速度" : "\(rate) 倍速")
-                                        .accessibilityAddTraits(abs(playbackRate - rate) < 0.01 ? .isSelected : [])
-                                        .accessibilityIdentifier("douyin.options.rate.\(rate)")
-                                    }
-                                    Button {
-                                        customRateText = String(format: "%g", playbackRate)
-                                        showCustomRate = true
-                                    } label: {
-                                        Text(DYPlaybackRates.isCustom(playbackRate) ? String(format: "%.2g", playbackRate) : "自选")
-                                            .font(.subheadline.weight(DYPlaybackRates.isCustom(playbackRate) ? .semibold : .regular))
-                                            .foregroundStyle(.primary)
-                                            .frame(width: 52, minHeight: 44)
-                                            .background(.black.opacity(DYPlaybackRates.isCustom(playbackRate) ? 0.30 : 0.12), in: .capsule)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .accessibilityLabel("自定义倍速")
-                                    .accessibilityIdentifier("douyin.options.rate.custom")
-                                }
-                            }
+                            rateRow
                         }
                         .padding(16)
                         if let onSendDanmaku {
@@ -176,6 +145,43 @@ struct DYVideoOptionsPanel: View {
         } message: {
             Text("输入 0.1 到 4.0 之间的倍速，例如 0.3、1.8、3.0。")
         }
+    }
+
+    private var rateRow: some View {
+        let custom = DYPlaybackRates.isCustom(playbackRate)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(DYPlaybackRates.presets, id: \.self) { rate in
+                    rateChip(title: DYPlaybackRates.title(rate),
+                             selected: abs(playbackRate - rate) < 0.01,
+                             label: rate == 1 ? "正常速度" : "\(rate) 倍速",
+                             id: "douyin.options.rate.\(rate)") {
+                        playbackRate = rate
+                    }
+                }
+                rateChip(title: custom ? String(format: "%.2g", playbackRate) : "自选",
+                         selected: custom, label: "自定义倍速",
+                         id: "douyin.options.rate.custom") {
+                    customRateText = String(format: "%g", playbackRate)
+                    showCustomRate = true
+                }
+            }
+        }
+    }
+
+    private func rateChip(title: String, selected: Bool, label: String, id: String,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(.primary)
+                .frame(width: 52, minHeight: 44)
+                .background(.black.opacity(selected ? 0.30 : 0.12), in: .capsule)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
     }
 
     private func shortcut(_ title: String, icon: String, selected: Bool,
