@@ -2896,7 +2896,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
                                 // 12-22：进度环移到点赞数值排顶部，胶囊外圈不再画
                                 moreItems: conceptRailMoreItems, progressRing: false,
-                                onLeft: capsuleOnLeft,
+                                onLeft: capsuleOnLeft, foldable: true,
                                 onDoubleTapComments: {
                                     doubleTapCommentsOn.toggle()
                                     DYActionHUD.toggled("双击开评论", doubleTapCommentsOn)
