@@ -32,8 +32,9 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
+    @AppStorage(DYPlaybackRates.customKey) private var customRateText = "1"
+    @State private var rateInputText = "1"
     @State private var showCustomRate = false
-    @State private var customRateText = ""
     @State private var danmakuExpanded = false
     @State private var twoFingerExpanded = false
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
@@ -172,9 +173,9 @@ struct DYSettingsScreen: View {
                             .accessibilityIdentifier("settings.autoPip")
                     }
                     DDSettingRow(icon: "speedometer", tint: DDSettingTint.orange, title: "自定义倍速",
-                                 subtitle: "当前 \(DYPlaybackRates.title(playbackRate))×，可填 0.1 ~ 4.0") {
+                                 subtitle: "当前 \(DYPlaybackRates.title(playbackRate))× · \(customRateText)") {
                         Button("设置") {
-                            customRateText = String(format: "%g", playbackRate)
+                            rateInputText = customRateText
                             showCustomRate = true
                         }
                         .accessibilityIdentifier("settings.customRate")
@@ -363,14 +364,16 @@ struct DYSettingsScreen: View {
             }
             .task { await loadCacheSize() }
             .alert("自定义倍速", isPresented: $showCustomRate) {
-                TextField("0.1 ~ 4.0", text: $customRateText)
-                    .keyboardType(.decimalPad)
+                TextField("1-1.25-1.5-2", text: $rateInputText)
                 Button("取消", role: .cancel) {}
                 Button("确定") {
-                    if let r = DYPlaybackRates.parse(customRateText) { playbackRate = r }
+                    let saved = DYPlaybackRates.serialize(DYPlaybackRates.parseList(rateInputText))
+                    customRateText = saved
+                    rateInputText = saved
+                    playbackRate = DYPlaybackRates.save(saved, current: playbackRate)
                 }
             } message: {
-                Text("输入 0.1 到 4.0 之间的倍速，例如 0.3、1.8、3.0。")
+                Text("多个倍速用减号 - 隔开（0.1~4.0），例如 1-1.25-1.5-2。倍速按钮只在这些值之间切换；留空会保留 1。")
             }
         }
     }

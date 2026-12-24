@@ -1,18 +1,66 @@
 import SwiftUI
 
-/// 播放倍速档位与自定义解析（设置页 / 视频设置面板 / 播放页菜单共用）。
-/// 沿用 v1.7.4 规则：预设含 0.1 / 0.5 / 3.0，自定义范围 0.1 ~ 4.0。
+/// 播放倍速档位与自定义解析（设置页 / 视频设置面板 / 播放页按钮共用）。
+/// 沿用 v1.8.7 规则：输入框填一串倍速，用减号 - 分隔（中英文键盘同一个键，也能输入小数），
+/// 倍速按钮只在这些值之间循环，没有任何硬编码预设；范围 0.1 ~ 4.0。
 enum DYPlaybackRates {
-    static let presets: [Double] = [0.1, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
+    static let customKey = "douyin_custom_rate_v1"
     static let minRate = 0.1
     static let maxRate = 4.0
+    static let `default` = 1.0
+
     static func title(_ r: Double) -> String { r == 1 ? "1" : String(format: "%g", r) }
-    static func isCustom(_ r: Double) -> Bool { !presets.contains(where: { abs($0 - r) < 0.001 }) }
-    /// 解析用户输入，限幅到 0.1~4.0；无效输入返回 nil。
+
+    /// 解析单个倍速；兼容中文输入法小数点。无效返回 nil。
     static func parse(_ s: String) -> Double? {
-        let t = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "倍", with: "")
+        var t = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "倍", with: "")
+        for mark in ["。", "．", "，", ",", "、"] { t = t.replacingOccurrences(of: mark, with: ".") }
         guard let v = Double(t), v.isFinite else { return nil }
         return min(maxRate, max(minRate, v))
+    }
+
+    /// 解析整串倍速列表：统一用减号 - 分隔（全角／长减号也算），去重、限幅、过滤非法值；
+    /// 空或全非法时保底 [1]，保证按钮至少有一档可切。
+    static func parseList(_ s: String) -> [Double] {
+        let normalized = s.replacingOccurrences(of: "－", with: "-")
+            .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "—", with: "-")
+        var out: [Double] = []
+        for token in normalized.split(separator: "-") {
+            guard let v = parse(String(token)) else { continue }
+            if !out.contains(where: { abs($0 - v) < 0.001 }) { out.append(v) }
+        }
+        return out.isEmpty ? [`default`] : out
+    }
+
+    /// 输入框文字的规范写法：减号分隔，用于保存时回写。
+    static func serialize(_ list: [Double]) -> String {
+        (list.isEmpty ? [`default`] : list).map(title).joined(separator: "-")
+    }
+
+    /// 当前保存的自定义倍速串，未设置时默认 "1"。
+    static func savedText() -> String {
+        let s = UserDefaults.standard.string(forKey: customKey) ?? ""
+        return s.isEmpty ? "1" : s
+    }
+
+    /// 快捷按钮的循环档位：完全来自输入框，没有任何硬编码预设。
+    static func cycle(_ custom: String) -> [Double] { parseList(custom) }
+
+    /// 循环到下一档；当前值不在列表里时从第一档开始。
+    static func next(_ current: Double, custom: String) -> Double {
+        let arr = cycle(custom)
+        guard let i = arr.firstIndex(where: { abs($0 - current) < 0.001 }) else { return arr[0] }
+        return arr[(i + 1) % arr.count]
+    }
+
+    /// 保存输入框内容：规范回写并立即落盘，返回生效档位。
+    @discardableResult
+    static func save(_ input: String, current: Double) -> Double {
+        let list = parseList(input)
+        let saved = serialize(list)
+        UserDefaults.standard.set(saved, forKey: customKey)
+        return list.contains(where: { abs($0 - current) < 0.001 }) ? current : list[0]
     }
 }
 
@@ -31,7 +79,9 @@ struct DYVideoOptionsPanel: View {
     @State private var listAtTop = true
     @State private var headerHeight: CGFloat = 44
     @State private var showCustomRate = false
-    @State private var customRateText = ""
+    @AppStorage(DYPlaybackRates.customKey) private var customRateText = "1"
+    /// 弹窗输入框临时值：不直接绑 @AppStorage，避免点确定时最后输入没同步回去被抹掉
+    @State private var rateInputText = "1"
     var onDislike: (() -> Void)?
     var onSendDanmaku: (() -> Void)?
     var onWatchLater: (() -> Void)?
@@ -136,36 +186,25 @@ struct DYVideoOptionsPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.options.panel")
         .alert("自定义倍速", isPresented: $showCustomRate) {
-            TextField("0.1 ~ 4.0", text: $customRateText)
-                .keyboardType(.decimalPad)
+            TextField("1-1.25-1.5-2", text: $rateInputText)
             Button("取消", role: .cancel) {}
             Button("确定") {
-                if let r = DYPlaybackRates.parse(customRateText) { playbackRate = r }
+                let saved = DYPlaybackRates.serialize(DYPlaybackRates.parseList(rateInputText))
+                customRateText = saved
+                rateInputText = saved
+                playbackRate = DYPlaybackRates.save(saved, current: playbackRate)
             }
         } message: {
-            Text("输入 0.1 到 4.0 之间的倍速，例如 0.3、1.8、3.0。")
+            Text("多个倍速用减号 - 隔开（0.1~4.0），例如 1-1.25-1.5-2。倍速按钮只在这些值之间切换；留空会保留 1。")
         }
     }
 
     private var rateRow: some View {
-        let custom = DYPlaybackRates.isCustom(playbackRate)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(DYPlaybackRates.presets, id: \.self) { rate in
-                    rateChip(title: DYPlaybackRates.title(rate),
-                             selected: abs(playbackRate - rate) < 0.01,
-                             label: rate == 1 ? "正常速度" : "\(rate) 倍速",
-                             id: "douyin.options.rate.\(rate)") {
-                        playbackRate = rate
-                    }
-                }
-                rateChip(title: custom ? String(format: "%.2g", playbackRate) : "自选",
-                         selected: custom, label: "自定义倍速",
-                         id: "douyin.options.rate.custom") {
-                    customRateText = String(format: "%g", playbackRate)
-                    showCustomRate = true
-                }
-            }
+        // 显示当前实际生效的倍速；点开编辑整串倍速列表（不列硬编码预设）
+        rateChip(title: DYPlaybackRates.title(playbackRate), selected: true,
+                 label: "当前倍速 \(playbackRate)", id: "douyin.options.rate.custom") {
+            rateInputText = customRateText
+            showCustomRate = true
         }
     }
 

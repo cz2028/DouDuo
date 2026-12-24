@@ -2983,13 +2983,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                      isOn: capsuleLeftSetting, closes: false) { capsuleLeftSetting.toggle() }, at: 3)
         return out
     }
-    /// 概念简洁「更多」里的倍速：点一下换一档（含设置里的自定义倍速），弹提示
+    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，不跑硬编码预设
     private func cycleConceptRate() {
-        var steps = [1.0, 1.25, 1.5, 2.0, 0.75]
-        if DYPlaybackRates.isCustom(playbackRate) { steps.insert(playbackRate, at: 0) }
-        let i = steps.firstIndex(of: playbackRate) ?? 0
-        playbackRate = steps[(i + 1) % steps.count]
-        DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
+        let next = DYPlaybackRates.next(playbackRate, custom: DYPlaybackRates.savedText())
+        playbackRate = next
+        DYActionHUD.show(rateTitle(next), icon: "speedometer")
     }
 
     /// 极简模式：视频进度画成包住圆形入口的外圈。从 12 点方向顺时针走；拖动进度时变粗变亮。
@@ -5188,13 +5186,11 @@ struct DYUpstreamVideoPage: View {
         return out
     }
 
-    /// 倍速：点一下换一档（含设置里的自定义倍速），弹提示
+    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，不跑硬编码预设
     private func cycleRate() {
-        var steps = [1.0, 1.25, 1.5, 2.0, 0.75]
-        if DYPlaybackRates.isCustom(playbackRate) { steps.insert(playbackRate, at: 0) }
-        let i = steps.firstIndex(of: playbackRate) ?? 0
-        playbackRate = steps[(i + 1) % steps.count]
-        DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
+        let next = DYPlaybackRates.next(playbackRate, custom: DYPlaybackRates.savedText())
+        playbackRate = next
+        DYActionHUD.show(rateTitle(next), icon: "speedometer")
     }
 
 }

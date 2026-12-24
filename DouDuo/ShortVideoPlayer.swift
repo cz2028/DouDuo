@@ -537,7 +537,6 @@ struct PlayerPage: View {
     @State private var lockedBoost = false
     /// 界面上的倍速按钮给「本条视频」选的速度：只作用当前这条，滑走即清掉、回到设置里的速度
     @State private var rateOverride: Double?
-    private static let cycleRates = [0.75, 1.0, 1.25, 1.5, 2.0]
 
     /// 当前实际速度：本视频锁了 2 倍就 2 倍，否则跟设置走
     /// 设置里的倍速，直接读 UserDefaults。
@@ -1135,12 +1134,9 @@ struct PlayerPage: View {
         }
     }
 
-    /// 倍速按钮：在 0.75 / 1 / 1.25 / 1.5 / 2 之间循环，只作用当前这条
+    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，只作用当前这条
     private func cycleRate() {
-        let rates = Self.cycleRates
-        let now = effectiveRate
-        let idx = rates.firstIndex { abs($0 - now) < 0.01 }
-        rateOverride = rates[((idx ?? rates.firstIndex(of: 1.0) ?? 0) + 1) % rates.count]
+        rateOverride = DYPlaybackRates.next(effectiveRate, custom: DYPlaybackRates.savedText())
     }
 
     private var speedButton: some View {
@@ -1152,6 +1148,17 @@ struct PlayerPage: View {
                 .frame(minHeight: 32)
                 .background(.black.opacity(0.45), in: .capsule)
                 .contentShape(Rectangle())
+        }
+        // 长按列出所有自定义倍速直接选
+        .contextMenu {
+            ForEach(DYPlaybackRates.cycle(DYPlaybackRates.savedText()), id: \.self) { r in
+                Button {
+                    rateOverride = r
+                } label: {
+                    Label(DYPlaybackRates.title(r) + "×",
+                          systemImage: abs(r - effectiveRate) < 0.001 ? "checkmark" : "speedometer")
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("倍速 " + rateText(effectiveRate))
