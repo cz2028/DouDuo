@@ -208,8 +208,8 @@ struct DYConceptNavCapsule: View {
     private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: () -> Void }
 
     private var entries: [Entry] {
-        // 折叠后只留眼睛 + ⋯ 两格：眼睛恢复按钮栏，⋯ 仍可打开更多菜单
-        if foldable && fold.folded { return [eyeEntry, moreEntry] }
+        // 折叠后只留眼睛一格当把手：眼睛恢复按钮栏（含 ⋯），⋯ 跟着一起隐藏
+        if foldable && fold.folded { return [eyeEntry] }
         var out: [Entry] = []
         if showsChannels {
             // 推荐固定最上、更多固定最下；中间三格按设置「导航胶囊图标」来

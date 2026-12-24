@@ -3340,30 +3340,63 @@ enum DDRailMetrics {
 private struct DYCaptionProgress: View {
     let fg: Color
     @ObservedObject private var progress = DDRailProgress.shared
+    @State private var dragging = false
+    @State private var dragFraction: Double = 0
+
+    private var shownFraction: Double { dragging ? dragFraction : progress.fraction }
+    private var shownCurrent: Double { dragging ? dragFraction * progress.duration : progress.current }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(fg.opacity(0.22))
-                    Capsule().fill(fg.opacity(0.9))
-                        .frame(width: g.size.width * max(progress.fraction, 0.001))
+                    Capsule().fill(fg.opacity(dragging ? 0.35 : 0.22))
+                        .frame(height: dragging ? 5 : 2.5)
+                    Capsule().fill(fg.opacity(dragging ? 1 : 0.9))
+                        .frame(width: g.size.width * max(shownFraction, 0.001), height: dragging ? 5 : 2.5)
+                    if dragging {
+                        Circle().fill(fg)
+                            .frame(width: 10, height: 10)
+                            .offset(x: max(0, g.size.width * shownFraction - 5))
+                    }
                 }
-                .frame(height: 2.5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .contentShape(Rectangle())
+                // 拖动交给你当前视频的 PlayerPage，走和播放器进度条同一套 seek 预览 / 落点逻辑
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            guard progress.duration > 0 else { return }
+                            if !dragging {
+                                dragging = true
+                                dragFraction = progress.fraction
+                                NotificationCenter.default.post(name: .dyRailSeekBegin, object: nil)
+                            }
+                            let f = max(0, min(1, v.location.x / max(g.size.width, 1)))
+                            dragFraction = f
+                            NotificationCenter.default.post(name: .dyRailSeekChange, object: nil,
+                                                            userInfo: ["target": f * progress.duration])
+                        }
+                        .onEnded { _ in
+                            guard dragging else { return }
+                            dragging = false
+                            NotificationCenter.default.post(name: .dyRailSeekEnd, object: nil)
+                        }
+                )
             }
-            .frame(height: 2.5)
+            // 视觉线仍只有 2.5pt，但留 14pt 触摸热区，手指好按
+            .frame(height: 14)
             HStack(spacing: 4) {
-                Text(Self.formatTime(progress.current))
+                Text(Self.formatTime(shownCurrent))
                 Text("/")
                 Text(Self.formatTime(progress.duration))
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(fg.opacity(0.75))
         }
-        .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("视频进度")
-        .accessibilityValue("\(Self.formatTime(progress.current)) / \(Self.formatTime(progress.duration))")
+        .accessibilityLabel("视频进度，可拖动")
+        .accessibilityValue("\(Self.formatTime(shownCurrent)) / \(Self.formatTime(progress.duration))")
     }
 
     private static func formatTime(_ s: Double) -> String {

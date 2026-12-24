@@ -333,6 +333,13 @@ final class PageLife {
     }
 }
 
+extension Notification.Name {
+    /// 文案底部进度条拖动：由当前 PlayerPage 响应，走和播放器进度条同一套 seek 逻辑
+    static let dyRailSeekBegin = Notification.Name("dyRailSeekBegin")
+    static let dyRailSeekChange = Notification.Name("dyRailSeekChange")
+    static let dyRailSeekEnd = Notification.Name("dyRailSeekEnd")
+}
+
 /// 右侧按钮/作者区也要能长按加速：这些控件盖在手势层上面，触摸到不了手势层，
 /// 所以由 PlayerPage 把「加速开始/结束」交给这个对象，外层控件按住时直接调用。
 @MainActor final class DYBoostControl: ObservableObject {
@@ -956,6 +963,18 @@ struct PlayerPage: View {
             vlc?.mediaPlayer.audio?.isMuted = m || !DDAudioFloor.may(id)
         }
         // 出声权（分页器统一交接，见 DDAudioFloor）：撤权立刻断声；回弹 / 提交后再按当前状态还声
+        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekBegin)) { _ in
+            guard isActive else { return }
+            beginSeekGesture()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekChange)) { note in
+            guard isActive, let target = note.userInfo?["target"] as? Double else { return }
+            setRailSeek(target)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekEnd)) { _ in
+            guard isActive else { return }
+            endSeekGesture()
+        }
         .onReceive(NotificationCenter.default.publisher(for: DYPagingDelegate.prestart)) { prestart($0) }
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
             applyAudioFloor(phase: note.userInfo?["phase"] as? String, to: note.userInfo?["to"] as? String)
@@ -1208,6 +1227,14 @@ struct PlayerPage: View {
     private func changeSeekGesture(_ dx: CGFloat, _ w: CGFloat) {
         guard duration > 0, seeking else { return }
         seekPreview = max(0, min(duration, holdAnchor + dx / max(w, 1) * duration * 0.9))
+        seekDelta = seekPreview - current
+        requestPreview(seekPreview)
+    }
+
+    /// 文案底部进度条拖动：直接按目标秒数跳，复用同一套 seek 预览与落点逻辑
+    private func setRailSeek(_ target: Double) {
+        guard duration > 0, seeking, target.isFinite else { return }
+        seekPreview = max(0, min(duration, target))
         seekDelta = seekPreview - current
         requestPreview(seekPreview)
     }
