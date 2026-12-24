@@ -78,12 +78,14 @@ struct DYIslandProgressRing: View {
     }
 }
 
-private struct DYIslandRainbowStroke: UIViewRepresentable {
+/// 灵动岛同款彩虹进度圈描边：顶部灵动岛与底部黑色进度胶囊共用
+struct DYIslandRainbowStroke: UIViewRepresentable {
     let fraction: Double
     let seeking: Bool
+    var lineWidth: CGFloat = DYIslandProgressRing.lineWidth
     func makeUIView(context: Context) -> DYRainbowCapsuleView {
         let v = DYRainbowCapsuleView()
-        v.setStyle(width: DYIslandProgressRing.lineWidth, line: 0.95, glow: 0.3, track: 0.16)
+        v.setStyle(width: lineWidth, line: 0.95, glow: 0.3, track: 0.16)
         return v
     }
     func updateUIView(_ v: DYRainbowCapsuleView, context: Context) {

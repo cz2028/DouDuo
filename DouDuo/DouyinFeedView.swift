@@ -3406,6 +3406,97 @@ private struct DYCaptionProgress: View {
     }
 }
 
+/// TikTok 概念版底部「灵动岛」进度外框：原来点赞数值那部分的黑色胶囊，
+/// 外圈用源项目同款彩虹进度圈；长按 0.22 秒后左右拖动即可 seek 当前视频。
+private struct DYIslandDockProgress<Content: View>: View {
+    let fg: Color
+    let hasContent: Bool
+    @ViewBuilder let content: () -> Content
+    @ObservedObject private var progress = DDRailProgress.shared
+    @State private var holdTask: Task<Void, Never>?
+    @State private var seekArmed = false
+    @State private var startFraction: Double = 0
+    @State private var startX: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Capsule().fill(Color.black.opacity(0.78))
+                VStack(spacing: 2) {
+                    timeLine
+                    if hasContent { content() }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, hasContent ? 6 : 0)
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .overlay(
+                DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking,
+                                      lineWidth: 2.5)
+                    .allowsHitTesting(false)
+            )
+            .contentShape(Capsule())
+            .highPriorityGesture(pressDrag(g))
+        }
+        .frame(height: hasContent ? 64 : 36)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("视频进度，长按左右拖动")
+        .accessibilityValue("\(Self.formatTime(progress.current)) / \(Self.formatTime(progress.duration))")
+    }
+
+    private var timeLine: some View {
+        HStack(spacing: 4) {
+            Text(Self.formatTime(progress.current))
+            Text("/")
+            Text(Self.formatTime(progress.duration))
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(fg.opacity(0.85))
+    }
+
+    /// 按住 0.22 秒才进入 seek，避免点点赞排 / 上下滑切视频时误触；
+    /// 进入后按手指相对位移换算目标秒数，走播放器现有的预览与落点逻辑。
+    private func pressDrag(_ g: GeometryProxy) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { v in
+                guard progress.duration > 0 else { return }
+                if !seekArmed {
+                    if holdTask == nil {
+                        let frac = progress.fraction
+                        let x = v.location.x
+                        holdTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 220_000_000)
+                            guard !Task.isCancelled else { return }
+                            seekArmed = true
+                            startFraction = frac
+                            startX = x
+                            NotificationCenter.default.post(name: .dyRailSeekBegin, object: nil)
+                        }
+                    }
+                    return
+                }
+                let f = max(0, min(1, startFraction + (v.location.x - startX) / max(g.size.width, 1)))
+                NotificationCenter.default.post(name: .dyRailSeekChange, object: nil,
+                                                userInfo: ["target": f * progress.duration])
+            }
+            .onEnded { _ in
+                holdTask?.cancel()
+                holdTask = nil
+                if seekArmed {
+                    seekArmed = false
+                    NotificationCenter.default.post(name: .dyRailSeekEnd, object: nil)
+                }
+            }
+    }
+
+    private static func formatTime(_ s: Double) -> String {
+        guard s.isFinite, s > 0 else { return "0:00" }
+        let t = Int(s)
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
+}
+
 /// 按住 ≥ threshold 秒算「长按」，抬手前一直保持；不满 threshold 抬手算「单击」。
 /// 用 DragGesture(minimumDistance: 0) 自己计时：系统的 onLongPressGesture 达到时长后会自动结束，
 /// 无法做到「按住期间一直显示、抬手才消失」。
@@ -5067,12 +5158,14 @@ struct DYUpstreamVideoPage: View {
         if chromeMode.bottomActions {
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 info(fg)
-                VStack(spacing: 6) {
-                    // 进度条 + 当前/总时长：贴在点赞 / 评论 / 收藏 / 转发数值排的顶部
-                    if item.images.isEmpty && isCurrent {
-                        DYCaptionProgress(fg: fg)
+                // 原来点赞数值那部分改成黑色「灵动岛」胶囊：外圈是源项目同款彩虹进度圈，
+                // 长按 0.22 秒后左右拖动可 seek；点赞数值排展开时嵌在胶囊里，收起时只留时间。
+                if item.images.isEmpty && isCurrent {
+                    DYIslandDockProgress(fg: fg, hasContent: !fold.folded) {
+                        bottomActionBar(fg)
                     }
-                    if !fold.folded { bottomActionBar(fg) }
+                } else if !fold.folded {
+                    bottomActionBar(fg)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
