@@ -175,7 +175,7 @@ struct DYVideoOptionsPanel: View {
             Text(title)
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .foregroundStyle(.primary)
-                .frame(width: 52, minHeight: 44)
+                .frame(width: 52, height: 44)
                 .background(.black.opacity(selected ? 0.30 : 0.12), in: .capsule)
                 .contentShape(Rectangle())
         }
