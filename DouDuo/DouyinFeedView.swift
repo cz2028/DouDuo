@@ -3406,7 +3406,7 @@ private struct DYCaptionProgress: View {
     }
 }
 
-/// TikTok 概念版底部「灵动岛」进度外框：原来点赞数值那部分的黑色胶囊，
+/// TikTok 概念版底部「灵动岛」进度外框：透明液态玻璃胶囊（与右侧按钮栏同款），
 /// 外圈用源项目同款彩虹进度圈；长按 0.22 秒后左右拖动即可 seek 当前视频。
 private struct DYIslandDockProgress<Content: View>: View {
     let fg: Color
@@ -3421,7 +3421,6 @@ private struct DYIslandDockProgress<Content: View>: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Capsule().fill(Color.black.opacity(0.78))
                 VStack(spacing: 2) {
                     timeLine
                     if hasContent { content() }
@@ -3430,6 +3429,7 @@ private struct DYIslandDockProgress<Content: View>: View {
                 .padding(.vertical, hasContent ? 6 : 0)
             }
             .frame(width: g.size.width, height: g.size.height)
+            .ddMediaGlassCapsule()
             .overlay(
                 DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking,
                                       lineWidth: 2.5)
@@ -3452,7 +3452,8 @@ private struct DYIslandDockProgress<Content: View>: View {
             Text(Self.formatTime(progress.duration))
         }
         .font(.caption2.monospacedDigit())
-        .foregroundStyle(fg.opacity(0.85))
+        .foregroundStyle(fg.opacity(0.9))
+        .themeShadow(.mediaLabel)
     }
 
     /// 按住 0.22 秒才进入 seek，避免点点赞排 / 上下滑切视频时误触；
@@ -5158,7 +5159,7 @@ struct DYUpstreamVideoPage: View {
         if chromeMode.bottomActions {
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 info(fg)
-                // 原来点赞数值那部分改成黑色「灵动岛」胶囊：外圈是源项目同款彩虹进度圈，
+                // 原来点赞数值那部分改成透明液态玻璃「灵动岛」胶囊：外圈是源项目同款彩虹进度圈，
                 // 长按 0.22 秒后左右拖动可 seek；点赞数值排展开时嵌在胶囊里，收起时只留时间。
                 if item.images.isEmpty && isCurrent {
                     DYIslandDockProgress(fg: fg, hasContent: !fold.folded) {
