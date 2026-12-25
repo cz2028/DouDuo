@@ -5,6 +5,13 @@ name: Build DouDuo unsigned IPA
 
 on:
   workflow_dispatch:          # 手动点 Run workflow
+    inputs:
+      publish_release:
+        description: '编译成功后是否发布 Release（并行抢位时选 false，避免多条同时改 tag）'
+        type: choice
+        required: false
+        default: 'true'
+        options: ['true', 'false']
   push:
     branches: [main]          # 或只在手动触发时构建，去掉这段
 
@@ -86,6 +93,7 @@ jobs:
 
       # 制品链接 30 天过期且需要登录；Release 资源是永久公开直链（失败不影响产物）
       - name: 发布 Release（永久下载链接）
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release == 'true' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -102,4 +110,9 @@ jobs:
           echo "DOWNLOAD=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/DouDuo-unsigned.ipa" >> "$GITHUB_ENV"
 
       - name: 输出永久下载地址
-        run: echo "🔗 $DOWNLOAD"
+        run: |
+          if [ -n "${DOWNLOAD:-}" ]; then
+            echo "🔗 $DOWNLOAD"
+          else
+            echo "本轮跳过 Release 发布，IPA 见本 run 的 DouDuo-unsigned-ipa 制品"
+          fi
