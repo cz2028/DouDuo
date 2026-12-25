@@ -212,13 +212,13 @@ struct DYConceptNavCapsule: View {
         if foldable && fold.folded { return [eyeEntry] }
         var out: [Entry] = []
         if showsChannels {
-            // 推荐固定最上、更多固定最下；中间三格按设置「导航胶囊图标」来
+            // 推荐固定最上、眼睛固定最下（离 ⋯ 一格，避免点 ⋯ 时误触隐藏）；中间三格按设置「导航胶囊图标」来
             out.append(Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
                              selected: channel == .recommend, action: { onChannel(.recommend) }))
             out += slotIDs.compactMap(slotEntry)
             out += extraRailEntries
-            if foldable { out.append(eyeEntry) }
             out.append(moreEntry)
+            if foldable { out.append(eyeEntry) }
             return out
         } else if channel == nil {
             // 在「我的 / 信息」页：顶栏不在，给一格回首页
@@ -228,8 +228,9 @@ struct DYConceptNavCapsule: View {
         out += [messagesEntry, mineEntry,
             Entry(id: "immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right", selected: false, action: onImmersive),
             Entry(id: "settings", title: "设置", icon: "gearshape", selected: false, action: { onSettings?() })]
+        out.append(moreEntry)
         if foldable { out.append(eyeEntry) }
-        return out + [moreEntry]
+        return out
     }
 
     @AppStorage(DYConceptNavSlots.key) private var slotsRaw = DYConceptNavSlots.encode(DYConceptNavSlots.defaults)
@@ -357,8 +358,10 @@ struct DYConceptNavCapsule: View {
     /// 展开的「更多」面板（含弹出 / 收回动画）
     @ViewBuilder private var morePanelBubble: some View {
         if moreOpen {
+            // 「更多」在眼睛上面一格时，气泡尖角跟着上抬一格对准 ⋯
             morePanel
-                .padding(.bottom, DYConceptMetrics.navPadding + DYConceptMetrics.navItemHeight / 2
+                .padding(.bottom, DYConceptMetrics.navPadding
+                         + DYConceptMetrics.navItemHeight * (foldable ? 1.5 : 0.5)
                          - DYConceptMetrics.bubbleTailBottom)
                 // 弹出：从「更多」那格「咚」地蹦出来（过冲回弹）；收回：快速缩回那格
                 .transition(.asymmetric(
