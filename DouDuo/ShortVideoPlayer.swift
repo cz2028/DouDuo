@@ -662,7 +662,7 @@ struct PlayerPage: View {
     var body: some View {
         let offlinePosition = isActive && firstFrame && playingLocalFile ? offlineContext?.position : nil
         let _ = (pageLife.onEnded = onEnded)
-        ZStack {
+        let base = ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白
             Color.black
             // 黑边填充：封面模糊铺底，只处理一次封面、不取帧（VLC 兜底时也能用）
@@ -962,19 +962,23 @@ struct PlayerPage: View {
             seamAudio.setMuted(m || !DDAudioFloor.may(id))
             vlc?.mediaPlayer.audio?.isMuted = m || !DDAudioFloor.may(id)
         }
-        // 出声权（分页器统一交接，见 DDAudioFloor）：撤权立刻断声；回弹 / 提交后再按当前状态还声
-        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekBegin)) { _ in
-            guard isActive else { return }
-            beginSeekGesture()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekChange)) { note in
-            guard isActive, let target = note.userInfo?["target"] as? Double else { return }
-            setRailSeek(target)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekEnd)) { _ in
-            guard isActive else { return }
-            endSeekGesture()
-        }
+        return railSeekAndLifecycle(base)
+    }
+
+    /// 把拖动 seek 与播放生命周期的修饰链拆成独立视图方法，避免 body 过长导致 Swift 类型检查超时
+    @ViewBuilder
+    private func railSeekAndLifecycle<V: View>(_ base: V) -> some View {
+        base
+            // 出声权（分页器统一交接，见 DDAudioFloor）：撤权立刻断声；回弹 / 提交后再按当前状态还声
+            .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekBegin)) { _ in
+                handleRailSeekBegin()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekChange)) { note in
+                handleRailSeekChange(note)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dyRailSeekEnd)) { _ in
+                handleRailSeekEnd()
+            }
         .onReceive(NotificationCenter.default.publisher(for: DYPagingDelegate.prestart)) { prestart($0) }
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
             applyAudioFloor(phase: note.userInfo?["phase"] as? String, to: note.userInfo?["to"] as? String)
@@ -1090,6 +1094,21 @@ struct PlayerPage: View {
                 savePosition(savedPos)
             }
         }
+    }
+
+    private func handleRailSeekBegin() {
+        guard isActive else { return }
+        beginSeekGesture()
+    }
+
+    private func handleRailSeekChange(_ note: Notification) {
+        guard isActive, let target = note.userInfo?["target"] as? Double else { return }
+        setRailSeek(target)
+    }
+
+    private func handleRailSeekEnd() {
+        guard isActive else { return }
+        endSeekGesture()
     }
 
     private var videoPlane: some View {
