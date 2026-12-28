@@ -1183,8 +1183,8 @@ struct PlayerPage: View {
         }
     }
 
-    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，只作用当前这条；
-    /// 与长按菜单共用 rateOverride，最后点哪个就以哪个为准
+    /// 倍速按钮：只点击循环用户填的自定义倍速列表（减号分隔），只作用当前这条；
+    /// 与长按画面弹出的默认倍速菜单共用 rateOverride，最后点哪个就以哪个为准
     private func cycleRate() {
         lockedBoost = false
         rateOverride = DYPlaybackRates.next(effectiveRate, custom: DYPlaybackRates.savedText())
@@ -1199,18 +1199,6 @@ struct PlayerPage: View {
                 .frame(minHeight: 32)
                 .background(.black.opacity(0.45), in: .capsule)
                 .contentShape(Rectangle())
-        }
-        // 长按弹出默认倍速菜单（不用自定义列表）；选中即作用当前这条，与点按钮后点优先
-        .contextMenu {
-            ForEach(DYPlaybackRates.presets, id: \.self) { r in
-                Button {
-                    lockedBoost = false
-                    rateOverride = r
-                } label: {
-                    Label(DYPlaybackRates.title(r) + "×",
-                          systemImage: abs(r - effectiveRate) < 0.001 ? "checkmark" : "speedometer")
-                }
-            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("倍速 " + rateText(effectiveRate))
