@@ -14,3 +14,5 @@ cp -R build/derived/Build/Products/Release-iphoneos/Awe.app build/Payload/
 echo "build/Awe.ipa"
 
 # queue-slot 1 1798449517
+
+# queue-slot 2 1798449523
