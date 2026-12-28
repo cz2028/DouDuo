@@ -1172,8 +1172,10 @@ struct PlayerPage: View {
         }
     }
 
-    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，只作用当前这条
+    /// 倍速按钮：只在用户填的自定义倍速列表（减号分隔）里循环，只作用当前这条；
+    /// 与长按菜单共用 rateOverride，最后点哪个就以哪个为准
     private func cycleRate() {
+        lockedBoost = false
         rateOverride = DYPlaybackRates.next(effectiveRate, custom: DYPlaybackRates.savedText())
     }
 
@@ -1187,10 +1189,11 @@ struct PlayerPage: View {
                 .background(.black.opacity(0.45), in: .capsule)
                 .contentShape(Rectangle())
         }
-        // 长按列出所有自定义倍速直接选
+        // 长按弹出默认倍速菜单（不用自定义列表）；选中即作用当前这条，与点按钮后点优先
         .contextMenu {
-            ForEach(DYPlaybackRates.cycle(DYPlaybackRates.savedText()), id: \.self) { r in
+            ForEach(DYPlaybackRates.presets, id: \.self) { r in
                 Button {
+                    lockedBoost = false
                     rateOverride = r
                 } label: {
                     Label(DYPlaybackRates.title(r) + "×",

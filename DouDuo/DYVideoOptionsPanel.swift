@@ -8,6 +8,8 @@ enum DYPlaybackRates {
     static let minRate = 0.1
     static let maxRate = 4.0
     static let `default` = 1.0
+    /// 播放界面长按倍速按钮弹出的默认倍速菜单（独立于自定义按钮循环档）
+    static let presets: [Double] = [0.1, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
     static func title(_ r: Double) -> String { r == 1 ? "1" : String(format: "%g", r) }
 
