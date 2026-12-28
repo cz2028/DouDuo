@@ -661,11 +661,17 @@ private struct DYRainbowCapsuleStroke: UIViewRepresentable {
 }
 
 /// 玻璃边彩虹反光进度：很细、很淡的角向彩虹（低饱和，缓慢流转）+ 一层极淡的柔光；
-/// 底下一圈几乎看不见的白色描边当玻璃边。从胶囊顶端正中出发，顺时针绕一圈。
+/// 底下一圈几乎看不见的白色描边当玻璃边。从胶囊左端上下分两股同时向右推进，右端合拢。
 final class DYRainbowCapsuleView: UIView {
+    private struct StrokeLayer {
+        let box: CALayer
+        let gradient: CAGradientLayer
+        let mask: CAShapeLayer
+        let isTop: Bool
+    }
     private let track = CAShapeLayer()
-    private let lineBox = CALayer(), lineGradient = CAGradientLayer(), lineMask = CAShapeLayer()
-    private let glowBox = CALayer(), glowGradient = CAGradientLayer(), glowMask = CAShapeLayer()
+    private var glowLayers: [StrokeLayer] = []   // 下半先加、上半后加：先柔光后彩线
+    private var lineLayers: [StrokeLayer] = []
     private var last: Double = -1
     private var lineWidth: CGFloat = 1.2
     // 仅加粗已播放的彩线，底轨和柔光保持原宽，避免跟深色胶囊的描边混在一起。
@@ -683,22 +689,28 @@ final class DYRainbowCapsuleView: UIView {
         // 彩虹：饱和但不刺眼，首尾同色让角向渐变接缝看不出来
         let hues: [CGFloat] = [0.0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1.0]
         let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.45, brightness: 1, alpha: 1).cgColor }
-        for (box, gradient, mask) in [(glowBox, glowGradient, glowMask), (lineBox, lineGradient, lineMask)] {
-            gradient.type = .conic
-            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-            gradient.endPoint = CGPoint(x: 0.5, y: 0)
-            gradient.colors = colors
-            box.addSublayer(gradient)
-            mask.fillColor = UIColor.clear.cgColor
-            mask.strokeColor = UIColor.black.cgColor
-            mask.lineCap = .round
-            mask.strokeStart = 0
-            mask.strokeEnd = 0
-            box.mask = mask
-            layer.addSublayer(box)
+        func makeLayers() -> [StrokeLayer] {
+            [false, true].map { isTop in
+                let box = CALayer(), gradient = CAGradientLayer(), mask = CAShapeLayer()
+                gradient.type = .conic
+                gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+                gradient.endPoint = CGPoint(x: 0.5, y: 0)
+                gradient.colors = colors
+                box.addSublayer(gradient)
+                mask.fillColor = UIColor.clear.cgColor
+                mask.strokeColor = UIColor.black.cgColor
+                mask.lineCap = .round
+                mask.strokeStart = 0
+                mask.strokeEnd = 0
+                box.mask = mask
+                layer.addSublayer(box)
+                return StrokeLayer(box: box, gradient: gradient, mask: mask, isTop: isTop)
+            }
         }
-        lineBox.opacity = lineOpacity
-        glowBox.opacity = glowOpacity
+        glowLayers = makeLayers()
+        lineLayers = makeLayers()
+        lineLayers.forEach { $0.box.opacity = lineOpacity }
+        glowLayers.forEach { $0.box.opacity = glowOpacity }
     }
     required init?(coder: NSCoder) { fatalError() }
     private var lineOpacity: Float = 0.42
@@ -710,7 +722,8 @@ final class DYRainbowCapsuleView: UIView {
         progressScale = 1
         baseWidth = width; lineWidth = width
         lineOpacity = line; glowOpacity = glow
-        lineBox.opacity = line; glowBox.opacity = glow
+        lineLayers.forEach { $0.box.opacity = line }
+        glowLayers.forEach { $0.box.opacity = glow }
         track.strokeColor = UIColor.white.withAlphaComponent(trackAlpha).cgColor
         setNeedsLayout()
     }
@@ -723,7 +736,7 @@ final class DYRainbowCapsuleView: UIView {
     /// 彩虹缓慢转圈：进度头的颜色一直在变，像流光。开了「减弱动态效果」就不转。
     private func spin() {
         guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
-        for g in [lineGradient, glowGradient] where g.animation(forKey: "spin") == nil {
+        for g in (glowLayers + lineLayers).map(\.gradient) where g.animation(forKey: "spin") == nil {
             let a = CABasicAnimation(keyPath: "transform.rotation.z")
             a.fromValue = 0
             a.toValue = 2 * Double.pi
@@ -738,23 +751,27 @@ final class DYRainbowCapsuleView: UIView {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         let progressWidth = lineWidth * progressScale
-        let path = Self.capsulePath(bounds.insetBy(dx: progressWidth / 2, dy: progressWidth / 2))
+        let inset = bounds.insetBy(dx: progressWidth / 2, dy: progressWidth / 2)
+        let path = Self.capsulePath(inset)
+        let halves = Self.halfPaths(inset)
         // 渐变层做成覆盖整块的正方形，转起来不露角
         let side = hypot(bounds.width, bounds.height) + 24
         let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         track.frame = bounds; track.path = path; track.lineWidth = lineWidth
-        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, progressWidth), (glowBox, glowGradient, glowMask, lineWidth * 3.5)] {
-            box.frame = bounds
-            gradient.frame = square
-            mask.frame = bounds
-            mask.path = path
-            mask.lineWidth = width
+        for (layers, width) in [(glowLayers, lineWidth * 3.5), (lineLayers, progressWidth)] {
+            for l in layers {
+                l.box.frame = bounds
+                l.gradient.frame = square
+                l.mask.frame = bounds
+                l.mask.path = l.isTop ? halves.top : halves.bottom
+                l.mask.lineWidth = width
+            }
         }
         CATransaction.commit()
         spin()
     }
 
-    /// 胶囊：左侧中点出发，逆时针一圈（横着的灵动岛走横胶囊；方形即圆）
+    /// 完整胶囊闭合底轨（横着的灵动岛走横胶囊；方形即圆）
     static func capsulePath(_ r: CGRect) -> CGPath {
         let radius = min(r.width, r.height) / 2
         let p = UIBezierPath()
@@ -776,13 +793,41 @@ final class DYRainbowCapsuleView: UIView {
         return p.cgPath
     }
 
+    /// 从左中点分成上下两股、同时向右推进，在右中点合拢（两股各走完整周长的一半）
+    static func halfPaths(_ r: CGRect) -> (top: CGPath, bottom: CGPath) {
+        let radius = min(r.width, r.height) / 2
+        let top = UIBezierPath(), bottom = UIBezierPath()
+        if r.width > r.height {
+            top.move(to: CGPoint(x: r.minX, y: r.midY))
+            top.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
+                       startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
+            top.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+            top.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
+                       startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+            bottom.move(to: CGPoint(x: r.minX, y: r.midY))
+            bottom.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
+                          startAngle: .pi, endAngle: .pi / 2, clockwise: false)
+            bottom.addLine(to: CGPoint(x: r.maxX - radius, y: r.maxY))
+            bottom.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
+                          startAngle: .pi / 2, endAngle: 0, clockwise: false)
+        } else {
+            top.move(to: CGPoint(x: r.minX, y: r.midY))
+            top.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
+                       startAngle: .pi, endAngle: 0, clockwise: true)
+            bottom.move(to: CGPoint(x: r.minX, y: r.midY))
+            bottom.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
+                          startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+        }
+        return (top.cgPath, bottom.cgPath)
+    }
+
     /// 拖动进度时稍粗稍亮，方便看清位置；松手回到淡淡的反光
     func setSeeking(_ on: Bool) {
         let w: CGFloat = on ? max(2.5, baseWidth + 1) : baseWidth
         guard w != lineWidth else { return }
         lineWidth = w
-        lineBox.opacity = on ? max(0.9, lineOpacity) : lineOpacity
-        glowBox.opacity = on ? max(0.35, glowOpacity) : glowOpacity
+        lineLayers.forEach { $0.box.opacity = on ? max(0.9, lineOpacity) : lineOpacity }
+        glowLayers.forEach { $0.box.opacity = on ? max(0.35, glowOpacity) : glowOpacity }
         setNeedsLayout()
     }
 
@@ -795,8 +840,7 @@ final class DYRainbowCapsuleView: UIView {
         CATransaction.begin()
         if back { CATransaction.setDisableActions(true) }
         else { CATransaction.setAnimationDuration(0.25); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear)) }
-        lineMask.strokeEnd = v
-        glowMask.strokeEnd = v
+        for l in glowLayers + lineLayers { l.mask.strokeEnd = v }
         CATransaction.commit()
     }
 }
