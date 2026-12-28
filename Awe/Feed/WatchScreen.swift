@@ -19,13 +19,8 @@ struct WatchScreen: View {
     @State private var scrub: Double?
     /// 正在写弹幕
     @State private var writes = false
-    /// 按住倍速时滑到了锁定的位置
-    @State private var locksSpeed = false
-    /// 长按中间冒出的轮盘：圆心、当前选中的那颗
-    @State private var wheelCenter: CGPoint?
-    @State private var wheelMain: Int?
-    /// 松手落在清晰度上之后，档位条出现在这个高度（nil = 不显示）
-    @State private var qualityAt: CGFloat?
+    /// 长按播放画面弹出的默认倍速菜单
+    @State private var showsRateMenu = false
     /// 文案展开了，和它能点的范围
     @State private var readsAll = false
     @State private var captionHit = CGRect.zero
@@ -89,7 +84,10 @@ struct WatchScreen: View {
                               systemRight: fold == nil || side == 0 ? rail : 0, obstruction: fold == nil ? 0 : below,
                               dock: docks ? safe.leading + 12 + Self.sideWidth + 12 : 0, closesOnTap: showsTools || fold == nil && showsPanel,
                               isScrollEnabled: isWide || fold != nil || !showsPanel,
-                              onDoubleTap: like, onTap: tapped,
+                              onDoubleTap: { post, _ in
+                                  guard !self.showsPanel else { return }
+                                  self.opened(post)
+                              }, onTap: tapped,
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
                               onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } },
                               onExitClean: { withAnimation(Self.shrink) { isClean = false; isZoomed = false } },
@@ -123,7 +121,7 @@ struct WatchScreen: View {
                                 .matchedTransitionSource(id: "panel", in: glass)
                                 .transition(.blurReplace)
                         } else {
-                            GlassBar(post: post, model: model, clean: clean, locksSpeed: locksSpeed, scrub: $scrub, burst: { hearts.pop(at: $0, size: 40) }) {
+                            GlassBar(post: post, model: model, clean: clean, scrub: $scrub, burst: { hearts.pop(at: $0, size: 40) }) {
                                 opened(post)
                                 // 面板还没长出来，玻璃条就先淡掉
                                 if post.live == nil { sheetHeight = full * Self.panelFraction }
@@ -159,37 +157,20 @@ struct WatchScreen: View {
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                // 玻璃条被面板盖住的时候，倍速提示浮在画面上
-                if let b = model.pool.boost, below > 40 || docks {
-                    SpeedLabel(speed: b, locks: locksSpeed).padding(.horizontal, 18).frame(height: 44).glassEffect(.regular, in: .capsule)
-                        .padding(.top, safe.top + 12).padding(.trailing, safe.trailing)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .transition(.opacity)
-                }
               }
-              .animation(.smooth(duration: 0.2), value: model.pool.boost == nil)
-              .sensoryFeedback(trigger: model.pool.boost != nil) { was, now in now && !was ? .impact(weight: .medium, intensity: 0.9) : nil }
-              .gesture(SpeedHold(pool: model.pool, locks: $locksSpeed, width: width,
-                                 wheel: WheelHold(began: { wheelBegan($0, width: width, full: full) },
-                                                  moved: { wheelMoved($0) }, ended: wheelEnded)) {
-                  model.current.map { !$0.isGallery && $0.live == nil } == true && !writes
+              .gesture(SpeedHold(pool: model.pool, onMenu: { showsRateMenu = true }) {
+                  model.current.map { !$0.isGallery && $0.live == nil } == true && !writes && !isClean
               })
               .overlay {
-                  if let c = wheelCenter, let post = model.current {
-                      RadialWheel(center: c, petals: wheelPetals(post), selected: wheelMain)
+                  if showsRateMenu {
+                      AweDefaultRateMenu(current: model.pool.rate,
+                                         onSelect: { r in
+                                             model.pool.rate = r
+                                             showsRateMenu = false
+                                         },
+                                         onDismiss: { showsRateMenu = false })
                   }
               }
-              .overlay {
-                  if let y = qualityAt, let post = model.current {
-                      QualityPicker(width: width, y: y, levels: [.auto] + post.qualities,
-                                    current: model.pool.clock.pendingQuality ?? model.pool.clock.quality,
-                                    pick: { model.pool.setQuality($0); withAnimation(.smooth(duration: 0.2)) { qualityAt = nil } },
-                                    dismiss: { withAnimation(.smooth(duration: 0.2)) { qualityAt = nil } })
-                          .transition(.opacity)
-                  }
-              }
-              .animation(.smooth(duration: 0.2), value: qualityAt)
-              .sensoryFeedback(.selection, trigger: wheelMain)
               if let fold, let post = model.current {
                   deck(post, in: fold.second, trailing: fold.isTabletop ? 0 : safe.trailing, holdsControls: fold.isTabletop,
                        bottom: max(min(safe.bottom, 40) - 12, 12))
@@ -260,7 +241,7 @@ struct WatchScreen: View {
                       .buttonStyle(.plain).accessibilityLabel("退出全屏")
                       .position(x: safe.leading + 12 + 22, y: safe.top + 12 + 22)
                       .transition(.opacity)
-                      GlassBar(post: post, model: model, isCompact: true, locksSpeed: locksSpeed, scrub: $scrub) {}
+                      GlassBar(post: post, model: model, isCompact: true, scrub: $scrub) {}
                           .frame(maxWidth: 560)
                           .padding(.horizontal, safe.leading + 20)
                           .padding(.bottom, max(safe.bottom, 12) + 10)
@@ -334,16 +315,16 @@ struct WatchScreen: View {
         .background { BarPress(press: press).ignoresSafeArea() }
         .onChange(of: ObjectIdentifier(model)) {
             // 换了一条流
-            showsPanel = false; showsTools = false; writes = false; readsAll = false; scrub = nil; isClean = false
+            showsPanel = false; showsTools = false; writes = false; readsAll = false; scrub = nil; isClean = false; showsRateMenu = false
         }
         .onChange(of: isFront) { _, front in
             if !front {
-                showsPanel = false; showsTools = false; writes = false
+                showsPanel = false; showsTools = false; writes = false; showsRateMenu = false
                 if theater { leaveTheater() } else { Orientation.shared.backToPortrait() }
             }
             syncAllow()
         }
-        .onChange(of: model.current?.id) { writes = false; readsAll = false; showsTools = false; isZoomed = false; if !theater { syncAllow() } }
+        .onChange(of: model.current?.id) { writes = false; readsAll = false; showsTools = false; isZoomed = false; showsRateMenu = false; if !theater { syncAllow() } }
         .onDisappear { if isFront { Orientation.shared.backToPortrait() } }
         .onChange(of: showsPanel) { _, on in if on { showsTools = false } else { closePanel() } }
     }
@@ -397,7 +378,7 @@ struct WatchScreen: View {
                     .frame(width: Self.sideWidth, height: height)
                     .transition(.opacity)
             } else {
-                GlassBar(post: post, model: model, clean: clean, hasGlass: false, locksSpeed: locksSpeed, scrub: $scrub, burst: { hearts.pop(at: $0, size: 40) }) { opened(post) }
+                GlassBar(post: post, model: model, clean: clean, hasGlass: false, scrub: $scrub, burst: { hearts.pop(at: $0, size: 40) }) { opened(post) }
                     .frame(width: width)
                     .transition(.opacity)
             }
@@ -426,7 +407,7 @@ struct WatchScreen: View {
                 DanmakuBar { try await model.pool.sendDanmaku($0) } close: { withAnimation(.smooth(duration: 0.3)) { writes = false } }
             } else {
                 if !post.isGallery, post.live == nil { DanmakuSwitch(write: write).padding(.trailing, -20) }
-                GlassBar(post: post, model: model, isCompact: true, locksSpeed: locksSpeed, scrub: $scrub) {}
+                GlassBar(post: post, model: model, isCompact: true, scrub: $scrub) {}
                 step("上一条", "chevron.up", -1).disabled(model.index == 0)
                 step("下一条", "chevron.down", 1)
             }
@@ -443,47 +424,6 @@ struct WatchScreen: View {
     /// 画面差不多和屏幕一样宽时，左右边跟画面对齐；画面窄就收在它里面
     private func barWidth(_ media: CGFloat, in stage: CGFloat) -> CGFloat {
         media > stage - 60 ? 460 : min(max(media - 24, 300), 460)
-    }
-
-    // MARK: 轮盘
-
-    /// 轮盘上的四颗：清晰度（点一下切下一档）、听抖音、保存、不感兴趣
-    private func wheelPetals(_ post: Post) -> [WheelPetal] {
-        let tools = PostTools(post: post, model: model, client: client, router: router)
-        let q = model.pool.clock.pendingQuality ?? model.pool.clock.quality
-        return [
-            // 清晰度松手后单独弹档位（见 wheelEnded），这里不直接动作
-            WheelPetal(icon: "sparkles.tv", title: "清晰度", value: q.title, run: {}),
-            WheelPetal(icon: "headphones", title: "听抖音") { isMain ? router.listen(router.stream) : router.listen(model) },
-            WheelPetal(icon: "square.and.arrow.down", title: "保存", run: tools.save),
-            WheelPetal(icon: "hand.thumbsdown", title: "不感兴趣", run: tools.dislike),
-        ]
-    }
-
-    private func wheelBegan(_ p: CGPoint, width: CGFloat, full: CGFloat) {
-        guard !isClean, !showsPanel, let post = model.current, !post.isGallery, post.live == nil else { return }
-        // 圆心收一收，让四颗都落在屏幕里
-        let edge = VideoWheel.radius + 70
-        wheelCenter = CGPoint(x: min(max(p.x, edge), width - edge), y: min(max(p.y, edge), full - edge))
-        wheelMain = nil
-    }
-
-    private func wheelMoved(_ p: CGPoint) {
-        guard let c = wheelCenter else { return }
-        wheelMain = VideoWheel.pick(center: c, finger: p)
-    }
-
-    private func wheelEnded() {
-        let center = wheelCenter, m = wheelMain
-        wheelCenter = nil; wheelMain = nil
-        guard let post = model.current, let m else { return }
-        // 清晰度：松手后弹档位条让你选；其余直接执行
-        if m == 0, !post.qualities.isEmpty {
-            withAnimation(.smooth(duration: 0.2)) { qualityAt = center?.y }
-            return
-        }
-        let petals = wheelPetals(post)
-        if petals.indices.contains(m) { petals[m].run() }
     }
 
     private func closePanel() {

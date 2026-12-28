@@ -57,7 +57,7 @@ public struct PostStore: Sendable {
 
 public enum Resume {
     public static func save(_ posts: [Post]) { PostStore.next.save(posts) }
-    @MainActor public static func load() -> [Post] { PostStore.next.load().filter { !Seen.contains($0) && (FeedSource.current == .web || $0.duration <= HomeFeed.longest) } }
+    @MainActor public static func load() -> [Post] { PostStore.next.load().filter { !Seen.contains($0) } }
     /// 换账号时清掉，免得看到上一个账号的推荐
     public static func clear() { PostStore.next.clear() }
 }

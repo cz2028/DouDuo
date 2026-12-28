@@ -17,6 +17,8 @@ final class FeedModel: Hashable {
     var current: Post? { posts.indices.contains(index) ? posts[index] : nil }
 
     @ObservationIgnored let pool = PlayerPool()
+    /// 推荐流的竖屏穿插候选池（只有推荐流有）
+    @ObservationIgnored var mix: PortraitMixQueue?
     @ObservationIgnored private let fetch: (String?) async throws -> ([Post], String?)
     @ObservationIgnored private var cursor: String?
     private(set) var hasMore = true
@@ -85,7 +87,8 @@ final class FeedModel: Hashable {
             }
         }
         #endif
-        // 推荐没有游标，每次请求都是新的一批
+        // 推荐没有游标，每次请求都是新的一批。按竖屏比例三档穿插（与主线一致）
+        let mix = PortraitMixQueue()
         let m = FeedModel(posts: Resume.load()) { _ in
             // 接口会把看过的又给回来，去掉；整批都看过就再要一批
             var last: [Post] = []
@@ -95,10 +98,11 @@ final class FeedModel: Hashable {
                 #if DEBUG
                 print("DDREC \(last.count) 条，没看过 \(fresh.count)：" + last.map { "\($0.id.suffix(6))/\(Int($0.duration))s" }.joined(separator: " "))
                 #endif
-                if !fresh.isEmpty { return (fresh, "more") }
+                if !fresh.isEmpty { return (mix.enqueue(fresh), "more") }
             }
-            return (last, "more")
+            return (mix.enqueue(last), "more")
         }
+        m.mix = mix
         m.resumes = true
         return m
     }
@@ -173,11 +177,32 @@ final class FeedModel: Hashable {
         loading = true
         defer { loading = false }
         let mine = epoch
+        // 候选池里还有按竖屏比例留着的作品，先放出来，不必等网络
+        if let mix, mine == epoch {
+            let cached = mix.take(10, relaxed: true)
+            if !cached.isEmpty {
+                var seen = Set(posts.map(\.id))
+                posts += cached.filter { seen.insert($0.id).inserted }
+                onChange?(false)
+                return
+            }
+        }
         guard let r = try? await fetch(cursor), mine == epoch else { return }
         var seen = Set(posts.map(\.id))
         posts += r.0.filter { seen.insert($0.id).inserted }
         hasMore = r.1 != nil && !r.0.isEmpty
         cursor = r.1
+        onChange?(false)
+    }
+
+    /// 设置里改了竖屏比例：当前条之后的重新排，当前这条不动
+    func remixUpcoming() {
+        guard let mix, index + 1 < posts.count else { return }
+        let kept = Array(posts.prefix(index + 1))
+        let upcoming = Array(posts.dropFirst(index + 1))
+        let fresh = mix.remix(upcoming)
+        var seen = Set(kept.map(\.id))
+        posts = kept + fresh.filter { seen.insert($0.id).inserted }
         onChange?(false)
     }
 

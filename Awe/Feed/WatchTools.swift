@@ -34,8 +34,13 @@ struct WatchTools: View {
                     ToolItem(title: "保存", symbol: "square.and.arrow.down", action: .run(tools.save)),
                     ToolItem(title: "不感兴趣", symbol: "hand.thumbsdown", action: .run(tools.dislike)), settings]
         }
-        // 视频的那些（听抖音、倍速、清晰度、保存、不感兴趣）挪到长按画面的轮盘里了，工具只留导航
-        return head + [settings]
+        // 长按画面现在是默认倍速菜单，听抖音等入口放回工具条
+        return head + [
+            ToolItem(title: "听抖音", symbol: "headphones", action: .run {
+                isMain ? router.listen(router.stream) : router.listen(model)
+            }),
+            settings,
+        ]
     }
 }
 
@@ -47,8 +52,8 @@ struct PostTools {
     let client: AweClient
     let router: Router
 
-    /// 长按锁定的速度不一定在这几档里，也要列出来
-    var rates: [Float] { Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, model.pool.rate]).sorted() }
+    /// 默认倍速档位，外加当前档（自定义倍速可能不在预设里）
+    var rates: [Float] { Set(AwePlaybackRates.presets.map(Float.init) + [model.pool.rate]).sorted() }
 
     func save() {
         router.say("正在保存")

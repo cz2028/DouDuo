@@ -3,7 +3,7 @@ import AweCore
 import SwiftUI
 
 /// 画面上唯一的一条玻璃。
-/// 从左往右填的亮色就是播放进度，横着拖是快进，点一下或往上拉是打开作品面板。
+/// 外圈彩虹是播放进度，横着拖是快进，点一下或往上拉是打开作品面板。
 /// 清屏时还是这一条，原地缩短，只留退出、时间、暂停和倍速；画面放大停住以后只有还原
 struct GlassBar: View {
     struct Clean {
@@ -20,8 +20,6 @@ struct GlassBar: View {
     var clean: Clean?
     /// 外面已经有玻璃了（宽屏上和面板共用一块），自己就不再垫
     var hasGlass = true
-    /// 按住倍速时已经滑到锁定的位置
-    var locksSpeed = false
     @Binding var scrub: Double?
     /// 点赞键上冒爱心，给的是「watch」里的位置
     var burst: (CGPoint) -> Void = { _ in }
@@ -41,9 +39,7 @@ struct GlassBar: View {
     var body: some View {
         let r = Reactions.of(post)
         ZStack {
-            if let boost = model.pool.boost {
-                SpeedLabel(speed: boost, locks: locksSpeed).frame(maxWidth: .infinity).transition(.scale(scale: 0.5).combined(with: .opacity))
-            } else if let scrub {
+            if let scrub {
                 ScrubTime(clock: model.pool.clock, time: scrub).transition(.blurReplace)
             } else if let clean {
                 cleanKeys(clean).transition(.blurReplace)
@@ -65,16 +61,15 @@ struct GlassBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if canScrub { PlayedTime(clock: model.pool.clock).padding(.trailing, -6) }
                     if canFlip { PageCount(clock: model.pool.clock).padding(.trailing, -6) }
-                    // 锁定的倍速要能点回正常，和能不能拖进度无关（短视频 canScrub=false 时也得有，否则锁了就回不去）
-                    if model.pool.rate != 1 {
-                        Button { model.pool.rate = 1 } label: {
+                    // 倍速按钮：点击按自定义档位循环（减号分隔），长按画面弹默认 8 档菜单
+                    if canScrub {
+                        Button { cycleRate() } label: {
                             Text(model.pool.rate.speed).font(.footnote.weight(.semibold)).monospacedDigit()
                                 .padding(.horizontal, 9).frame(height: 26).background(.white.opacity(0.18), in: .capsule)
                                 .frame(height: 48).contentShape(.rect)
                         }
                         .buttonStyle(.plain).padding(.trailing, -8)
-                        .transition(.scale.combined(with: .opacity))
-                        .accessibilityLabel("倍速 \(model.pool.rate.speed)").accessibilityHint("恢复正常速度")
+                        .accessibilityLabel("倍速 \(model.pool.rate.speed)").accessibilityHint("点击切换下一档")
                     }
                     if post.live == nil {
                         Button { if r.pokeLike(post, client: client, router: router) { burst(CGPoint(x: heart.midX, y: heart.minY - 14)) } } label: {
@@ -100,21 +95,30 @@ struct GlassBar: View {
         .foregroundStyle(.white)
         .padding(.leading, clean == nil ? 9 : 0).padding(.trailing, clean == nil ? 4 : 0)
         .frame(height: isCompact || clean != nil ? 44 : 54)
-        .background { if canScrub, clean?.isZoomed != true { BarFill(clock: model.pool.clock, scrub: scrub) } }
         .clipShape(.capsule)
         .contentShape(.capsule)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
         .onTapGesture { if clean == nil { open() } }
         .highPriorityGesture(drag, isEnabled: clean?.isZoomed != true)
         .glassEffect(hasGlass ? .regular : .identity, in: .capsule)
+        .overlay {
+            AweRainbowCapsule(clock: model.pool.clock, scrub: scrub,
+                              active: canScrub && clean?.isZoomed != true)
+        }
         .animation(.smooth(duration: 0.28), value: post.id)
         .animation(.smooth(duration: 0.2), value: scrub == nil)
         .animation(.smooth(duration: 0.2), value: flips)
-        .animation(.bouncy(duration: 0.34, extraBounce: 0.12), value: model.pool.boost == nil)
         .animation(.smooth(duration: 0.2), value: model.pool.rate)
         .sensoryFeedback(.selection, trigger: scrub == nil)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "打开详情", open)
+    }
+
+    /// 倍速按钮：按自定义档位（减号分隔）循环
+    private func cycleRate() {
+        let r = Float(AwePlaybackRates.next(Double(model.pool.rate)))
+        model.pool.rate = r
+        router.say("倍速 \(r.speed)")
     }
 
     @ViewBuilder private func cleanKeys(_ clean: Clean) -> some View {
@@ -130,7 +134,9 @@ struct GlassBar: View {
                     Button(pool.clock.isPaused ? "播放" : "暂停", systemImage: pool.clock.isPaused ? "play.fill" : "pause.fill") { pool.togglePause() }.buttonStyle(CleanKey())
                     Menu {
                         Picker("倍速", selection: Binding(get: { pool.rate }, set: { pool.rate = $0 })) {
-                            ForEach(Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, pool.rate] as [Float]).sorted(), id: \.self) { Text($0 == 1 ? "正常" : $0.speed).tag($0) }
+                            ForEach(Set(AwePlaybackRates.presets.map(Float.init) + [pool.rate]).sorted(), id: \.self) {
+                                Text($0 == 1 ? "正常" : $0.speed).tag($0)
+                            }
                         }
                     } label: {
                         Text(pool.rate.speed).font(.footnote.weight(.semibold)).monospacedDigit().frame(width: 46, height: 44).contentShape(.rect)
@@ -197,20 +203,6 @@ struct PostMeta: View {
     private var parts: [String] {
         if let live = post.live { return [live.viewers.isEmpty ? "直播中" : "\(live.viewers)人在看"] }
         return [post.published?.relative, Places.known(post) ?? place, declares ? post.declaration : nil].compactMap { $0 }
-    }
-}
-
-/// 进度单独一个视图：每次走字只重画这一块
-private struct BarFill: View {
-    let clock: PlaybackClock
-    let scrub: Double?
-    var body: some View {
-        let total = max(clock.duration, 0.1), t = min(scrub ?? clock.time, total)
-        Rectangle()
-            .fill(.white.opacity(scrub == nil ? 0.16 : 0.3))
-            .scaleEffect(x: t / total, anchor: .leading)
-            .animation(scrub == nil && t > 0.3 ? .linear(duration: 0.25) : nil, value: t)
-            .accessibilityHidden(true)
     }
 }
 

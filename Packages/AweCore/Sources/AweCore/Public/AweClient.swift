@@ -149,13 +149,10 @@ public final class AweClient {
 
     // MARK: 信息流
 
-    /// 推荐。默认用 App 的推荐流，拿不到才用网页的；设置里可以直接选网页。广告直接去掉
+    /// 推荐：统一走网页签名版首页「推荐」竖屏流（/aweme/v1/web/tab/feed/），与主线一致；
+    /// 竖横比例由设置的「竖屏视频比例」三档控制，不再走匿名 App 接口。广告直接去掉
     public func recommended() async throws -> [Post] {
-        for _ in 0..<(FeedSource.current == .app ? 2 : 0) {
-            if let items = try? await HomeFeed.posts(), !items.isEmpty { return items.map(Post.init) }
-            try Task.checkCancellation()
-        }
-        return try await wrap {
+        try await wrap {
             for _ in 0..<3 {
                 let items = try await self.bridge.fetchFeed().items.filter { $0.isAd != true }
                 if !items.isEmpty { return items.map(Post.init) }

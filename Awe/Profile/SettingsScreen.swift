@@ -7,7 +7,8 @@ struct SettingsScreen: View {
     @Environment(Router.self) private var router
     @State private var wifi = QualityPreference[cellular: false]
     @State private var cellular = QualityPreference[cellular: true]
-    @State private var source = FeedSource.current
+    @State private var portraitMix = AwePortraitMix.current.rawValue
+    @State private var rateInput = AwePlaybackRates.savedText()
     @State private var cache: Int?
     @AppStorage(Appearance.key) private var appearance = 0
     @AppStorage("play.autonext") private var autoNext = false
@@ -22,18 +23,32 @@ struct SettingsScreen: View {
                     Toggle("隐藏消息未读角标", isOn: Bindable(router).hidesBadge).tint(.green)
                 }
                 Section {
-                    Picker("推荐来源", selection: $source) {
-                        Text("App").tag(FeedSource.app)
-                        Text("Web").tag(FeedSource.web)
+                    Picker("竖屏视频比例", selection: $portraitMix) {
+                        ForEach(AwePortraitMix.allCases) { Text($0.title).tag($0.rawValue) }
                     }
-                    .onChange(of: source) { _, s in
-                        FeedSource.current = s
+                    .onChange(of: portraitMix) { _, raw in
+                        AwePortraitMix.current = AwePortraitMix(rawValue: raw) ?? .recommended
                         Resume.clear()
-                        // 正在看的这条照常放，后面的换掉
-                        Task { await router.recommended.renew() }
+                        // 正在看的这条照常放，后面的按新比例重排
+                        router.recommended.remixUpcoming()
                     }
                 } footer: {
-                    Text("App 以竖屏短视频为主，不按账号推荐。\nWeb 登录后按账号推荐，横屏长视频较多。")
+                    Text("竖屏时按所选比例均匀穿插竖屏与横屏视频；「抖音推荐顺序」按推荐原顺序播放。")
+                }
+                Section("播放倍速") {
+                    HStack {
+                        Text("自定义档位")
+                        Spacer(minLength: 8)
+                        TextField("如 1-1.25-1.5-2", text: $rateInput)
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 180)
+                            .onSubmit(saveRate)
+                    }
+                    Button("保存自定义倍速", action: saveRate)
+                        .disabled(rateInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } footer: {
+                    Text("倍速按钮按自定义档位循环，用减号 - 分隔（0.1~4.0）；长按播放画面弹出默认 8 档倍速菜单，最后点的优先。")
                 }
                 Section("清晰度") {
                     picker("Wi-Fi", $wifi) { QualityPreference[cellular: false] = $0 }
@@ -73,6 +88,12 @@ struct SettingsScreen: View {
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .task { await measure() }
+        .onAppear { rateInput = AwePlaybackRates.savedText() }
+    }
+
+    private func saveRate() {
+        _ = AwePlaybackRates.save(rateInput, current: 1)
+        rateInput = AwePlaybackRates.savedText()
     }
 
     @ViewBuilder private var danmaku: some View {
