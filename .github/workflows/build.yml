@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, awe-based]
     tags: ["awe-v*"]
     paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "docs/**"]
   pull_request:
