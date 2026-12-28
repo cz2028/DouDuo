@@ -3,18 +3,25 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["awe-v*"]
     paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "docs/**"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "发布 Release（并行抢位时选 false）"
+        type: choice
+        default: "true"
+        options: ["false", "true"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # 并行抢位时多条 run 不能互相取消，按 run_id 分组
+  group: build-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   XCODE: "27.2"
@@ -30,10 +37,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: 标签和版本号要一致
-        if: github.ref_type == 'tag'
+        if: startsWith(github.ref, 'refs/tags/awe-v')
         run: |
           version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::project.yml 里是 $version，标签是 $GITHUB_REF_NAME"; exit 1; }
+          [ "v$version" = "${GITHUB_REF_NAME#awe-}" ] || { echo "::error::project.yml 里是 $version，标签是 $GITHUB_REF_NAME"; exit 1; }
 
       - run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
 
@@ -65,7 +72,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    if: startsWith(github.ref, 'refs/tags/awe-v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == 'true')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -79,6 +86,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "::error::CHANGELOG.md 里没有 ${GITHUB_REF_NAME#v}"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" Awe.ipa --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+          build=$(sed -n 's/.*CURRENT_PROJECT_VERSION: "\(.*\)"/\1/p' project.yml)
+          tag="awe-v$version"
+          awk -v v="## $version" '$0 == v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::CHANGELOG.md 里没有 $version"; exit 1; }
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" Awe.ipa --clobber
+          else
+            gh release create "$tag" Awe.ipa --title "Awe v$version (build $build) 未签名 IPA" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
