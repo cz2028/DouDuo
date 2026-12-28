@@ -12,3 +12,5 @@ mkdir build/Payload
 cp -R build/derived/Build/Products/Release-iphoneos/Awe.app build/Payload/
 (cd build && zip -qry Awe.ipa Payload && rm -r Payload)
 echo "build/Awe.ipa"
+
+# queue-slot 1 1798449517
