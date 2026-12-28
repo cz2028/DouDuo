@@ -754,29 +754,25 @@ final class DYRainbowCapsuleView: UIView {
         spin()
     }
 
-    /// 胶囊：顶端正中出发，顺时针一圈（横着的灵动岛走横胶囊；方形即圆）
+    /// 胶囊：左侧中点出发，顺时针一圈（横着的灵动岛走横胶囊；方形即圆）
     static func capsulePath(_ r: CGRect) -> CGPath {
         let radius = min(r.width, r.height) / 2
         let p = UIBezierPath()
-        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.move(to: CGPoint(x: r.minX, y: r.midY))
         if r.width > r.height {
+            p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
+                     startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
             p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
             p.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
                      startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: true)
             p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
             p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
-                     startAngle: .pi / 2, endAngle: 1.5 * .pi, clockwise: true)
+                     startAngle: .pi / 2, endAngle: .pi, clockwise: true)
             p.close()
             return p.cgPath
         }
-        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
-                 startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
-        p.addArc(withCenter: CGPoint(x: r.midX, y: r.maxY - radius), radius: radius,
-                 startAngle: 0, endAngle: .pi, clockwise: true)
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
-        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
-                 startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
+                 startAngle: .pi, endAngle: 3 * .pi, clockwise: true)
         return p.cgPath
     }
 

@@ -8,7 +8,7 @@ enum DYPlaybackRates {
     static let minRate = 0.1
     static let maxRate = 4.0
     static let `default` = 1.0
-    /// 播放界面长按倍速按钮弹出的默认倍速菜单（独立于自定义按钮循环档）
+    /// 播放界面长按弹出的默认倍速菜单（独立于自定义按钮循环档）
     static let presets: [Double] = [0.1, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
     static func title(_ r: Double) -> String { r == 1 ? "1" : String(format: "%g", r) }
@@ -247,5 +247,58 @@ struct DYVideoOptionsPanel: View {
 private extension View {
     func optionGroup() -> some View {
         background(.black.opacity(0.10), in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// 播放界面长按画面弹出的默认倍速菜单。选中后作用当前这条，
+/// 与倍速按钮共用 rateOverride：最后点哪个就以哪个为准。
+struct DYDefaultRateMenu: View {
+    let current: Double
+    let onSelect: (Double) -> Void
+    let onDismiss: () -> Void
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onDismiss)
+            VStack(spacing: 14) {
+                Text("播放倍速")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(DYPlaybackRates.presets, id: \.self) { r in
+                        let active = abs(r - current) < 0.001
+                        Button { onSelect(r) } label: {
+                            VStack(spacing: 3) {
+                                Text(DYPlaybackRates.title(r) + "×")
+                                    .font(.headline.monospacedDigit())
+                                if active {
+                                    Image(systemName: "checkmark").font(.caption2.bold())
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(.white)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(Color.white.opacity(active ? 0.85 : 0.15),
+                                            lineWidth: active ? 1.5 : 0.8)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Text("点空白处关闭")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(18)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+            .padding(.horizontal, 36)
+        }
+        .accessibilityIdentifier("douyin.defaultRateMenu")
     }
 }

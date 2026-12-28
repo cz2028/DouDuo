@@ -16,6 +16,8 @@ struct PlayerGestureView: UIViewRepresentable {
     /// 长按后手指上滑一段 → 取消锁定、恢复 1 倍
     var onLongPressUnlock: () -> Void = {}
     var onContextMenu: (() -> Void)? = nil
+    /// 长按画面直接弹出倍速菜单（替代原来的 2× 长按加速）；提供后长按需不再触发 onLongPress / 上下滑锁速
+    var onLongPressMenu: (() -> Void)? = nil
     var onSeekBegan: () -> Void
     var onSeekChanged: (CGFloat, CGFloat) -> Void         // (横向位移, 宽度)
     var onSeekEnded: () -> Void
@@ -138,15 +140,21 @@ struct PlayerGestureView: UIViewRepresentable {
                 // not shift the 30% / 70% boundaries of the video gestures.
                 let coordinateView: UIView? = view?.window ?? view
                 let fraction = g.location(in: coordinateView).x / max(coordinateView?.bounds.width ?? 1, 1)
-                pressOpensMenu = parent.onContextMenu != nil && (0.3...0.7).contains(fraction)
-                if pressOpensMenu {
+                if let onLongPressMenu = parent.onLongPressMenu {
+                    pressOpensMenu = true
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    parent.onContextMenu?()
+                    onLongPressMenu()
                 } else {
-                    #if DEBUG
-                    DYGestureDiagnostics.shared.boostStarts += 1
-                    #endif
-                    parent.onLongPress(true)
+                    pressOpensMenu = parent.onContextMenu != nil && (0.3...0.7).contains(fraction)
+                    if pressOpensMenu {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        parent.onContextMenu?()
+                    } else {
+                        #if DEBUG
+                        DYGestureDiagnostics.shared.boostStarts += 1
+                        #endif
+                        parent.onLongPress(true)
+                    }
                 }
             case .changed:
                 guard !pressOpensMenu else { return }

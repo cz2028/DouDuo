@@ -544,6 +544,8 @@ struct PlayerPage: View {
     @State private var lockedBoost = false
     /// 界面上的倍速按钮给「本条视频」选的速度：只作用当前这条，滑走即清掉、回到设置里的速度
     @State private var rateOverride: Double?
+    /// 长按画面弹出的默认倍速菜单
+    @State private var rateMenuOpen = false
 
     /// 当前实际速度：本视频锁了 2 倍就 2 倍，否则跟设置走
     /// 设置里的倍速，直接读 UserDefaults。
@@ -1012,7 +1014,7 @@ struct PlayerPage: View {
                 vlcDeadline?.cancel()
                 vlcDeadline = nil
             }
-            if !active { lockedBoost = false; rateOverride = nil; videoScale = DYVideoFit.releasedScale }   // 滑走就解锁：只锁「当前这条」
+            if !active { lockedBoost = false; rateOverride = nil; rateMenuOpen = false; videoScale = DYVideoFit.releasedScale }   // 滑走就解锁：只锁「当前这条」
             if active { bindRemote() }
             // Returning from a search result is not a request to play a video
             // the user paused before opening search.
@@ -1092,6 +1094,15 @@ struct PlayerPage: View {
                 isPlaying = false
                 seamAudio.setActive(false, isPlaying: false, rate: 1, muted: true)
                 savePosition(savedPos)
+            }
+        }
+        .overlay {
+            if rateMenuOpen {
+                DYDefaultRateMenu(current: effectiveRate, onSelect: { r in
+                    lockedBoost = false
+                    rateOverride = r
+                    rateMenuOpen = false
+                }, onDismiss: { rateMenuOpen = false })
             }
         }
     }
@@ -1329,6 +1340,7 @@ struct PlayerPage: View {
             // 上滑：立刻取消倍速，回到设置里的速度
             onLongPressUnlock: { unlockBoost() },
             onContextMenu: onContextMenu,
+            onLongPressMenu: { rateMenuOpen = true },
             onSeekBegan: { beginSeekGesture() },
             onSeekChanged: { dx, w in changeSeekGesture(dx, w) },
             onSeekEnded: { endSeekGesture() },
