@@ -201,7 +201,7 @@ struct DYFeedLifecycle<Host: DYRecommendFeedHost>: ViewModifier {
         }
         .onChange(of: feed.items.map(\.id)) { _, _ in host.feedGrew() }
         .onChange(of: feed.landscapeWhenWide) { _, _ in host.remixUpcoming() }
-        .onChange(of: feed.portraitMix) { _, _ in host.remixUpcoming() }
+        .onChange(of: feed.portraitMixMode) { _, _ in host.remixUpcoming() }
         .onReceive(DYOfflineDownloads.shared.$isOffline.removeDuplicates()) { offline in
             Task { await host.updateOfflineFeed(offline) }
         }

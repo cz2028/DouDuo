@@ -23,9 +23,12 @@ for gone in ("10 秒内重复弹幕去重", "用网页评论框发送", "点回�
     check(gone not in s, f"已去掉：{gone}")
 check('"按关键词屏蔽视频"' in s and 'Toggle("离开应用时自动画中画"' in s, "关键词屏蔽、自动画中画留在设置主页")
 check('@AppStorage("douyin_wide_landscape_v1") var landscapeWhenWide = false' in feed, "横屏只放横屏可开，默认关")
-check('@AppStorage("douyin_portrait_mix_v1") var portraitMix = false' in feed, "70% 竖屏可开，默认关")
+check('@AppStorage("douyin_portrait_mix_v1") var portraitMix = DYPortraitMix.recommended.rawValue' in feed, "竖屏比例三档可选，默认推荐顺序")
+check('@AppStorage("douyin_block_reply_v1") private var blockReply = false' in s and 'Toggle("屏蔽回复评论", isOn: $blockReply)' in s, "设置页有屏蔽回复开关，默认关")
+check('guard !blockReply else { return }' in feed and 'if !blockReply, f.startReply,' in feed, "屏蔽回复生效：点评论行与通知回复入口都不弹键盘")
+check(all(x in feed for x in ('case allPortrait = 2', 'case seventy = 1', 'case recommended = 0')), "100% / 70% / 推荐顺序 三档齐全")
 life = (R / "DYFeedLifecycle.swift").read_text()
-check(".onChange(of: feed.portraitMix) { _, _ in host.remixUpcoming() }" in life and feed.count(".modifier(DYFeedLifecycle(") == 2, "切换即重排（两套界面共用 DYFeedLifecycle）")
-for back in ('Toggle("横屏时只放横屏内容"', 'Toggle("竖屏时固定 70% 竖屏视频"', 'Toggle("应用内私信通知"'):
+check(".onChange(of: feed.portraitMixMode) { _, _ in host.remixUpcoming() }" in life and feed.count(".modifier(DYFeedLifecycle(") == 2, "切换即重排（两套界面共用 DYFeedLifecycle）")
+for back in ('Toggle("横屏时只放横屏内容"', 'Picker("竖屏时视频比例", selection: $portraitMix)', 'Toggle("应用内私信通知"'):
     check(back in s, f"加回：{back}")
 sys.exit(1 if fails else 0)

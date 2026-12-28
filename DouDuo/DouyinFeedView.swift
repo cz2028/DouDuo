@@ -1852,6 +1852,34 @@ final class DYPreloader {
 
 // MARK: - 推荐流
 
+/// 竖屏时的竖屏视频占比策略。rawValue 沿用旧开关 `douyin_portrait_mix_v1`（Bool 存成 0/1）：
+/// 0 = 抖音推荐顺序（旧 false），1 = 70% 竖屏（旧 true），2 = 100% 竖屏。
+/// allCases 顺序即设置页展示顺序。
+enum DYPortraitMix: Int, CaseIterable, Identifiable {
+    case allPortrait = 2
+    case seventy = 1
+    case recommended = 0
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .allPortrait: return "100% 竖屏视频"
+        case .seventy: return "70% 竖屏视频"
+        case .recommended: return "抖音推荐顺序"
+        }
+    }
+
+    /// nil = 按推荐原顺序；否则为竖屏穿插目标占比
+    var targetRatio: Double? {
+        switch self {
+        case .allPortrait: return 1
+        case .seventy: return 0.7
+        case .recommended: return nil
+        }
+    }
+}
+
 @MainActor
 final class DYFeedModel: ObservableObject {
     @Published var items: [DYAweme] = []
@@ -1919,10 +1947,10 @@ final class DYFeedModel: ObservableObject {
         return currentID == nil ? items.first?.id : (next ?? items.last?.id)
     }
 
-    /// 竖着看时按约 70% 竖屏均匀穿插（网页推荐接口本身竖屏只占 1～3 成，原序播放几乎全是横屏）；
+    /// 竖着看时按所选比例（100% / 70% 竖屏）均匀穿插，或按抖音推荐原顺序；
     /// 「横着看 + 只放横屏内容」时只取横屏。暂时没排进去的留在候选池，保持推荐原顺序。
     @AppStorage("douyin_wide_landscape_v1") var landscapeWhenWide = false
-    @AppStorage("douyin_portrait_mix_v1") var portraitMix = false
+    @AppStorage("douyin_portrait_mix_v1") var portraitMix = DYPortraitMix.recommended.rawValue
     /// 视频比屏幕窄（左右黑边）时自动放大铺满宽度；菜单里可关
     @AppStorage(DYVideoFit.preferenceKey) var autoFit = true
     /// 当前播放区是不是横的（宽 > 高），由页面布局同步
@@ -1933,18 +1961,20 @@ final class DYFeedModel: ObservableObject {
 
     static func isPortrait(_ a: DYAweme) -> Bool { !a.images.isEmpty || a.isTallFrame }
 
-    /// 竖着看（或关掉横屏限定）时的竖屏目标占比。
-    static let portraitTarget = 0.7
+    /// 当前竖屏穿插模式（兼容旧 Bool 存储）
+    var portraitMixMode: DYPortraitMix { DYPortraitMix(rawValue: portraitMix) ?? .recommended }
+    /// 70% 模式的竖屏目标占比（Bresenham 穿插基准）
+    static let portraitTarget = DYPortraitMix.seventy.targetRatio ?? 0.7
     /// 穿插额度（类似 Bresenham）：初值 1 - 目标，保证每次重排后第一条先放竖屏。
-    private var mixCredit = 1 - DYFeedModel.portraitTarget
+    private var mixCredit = 1 - (DYPortraitMix.seventy.targetRatio ?? 0.7)
 
     /// 横屏限定时只要横屏。
     var landscapeOnlyActive: Bool { screenWide && landscapeWhenWide }
-    /// 当前竖屏目标：横屏限定 0；开了「固定 70% 竖屏」为 0.7；关掉为 nil（按推荐原顺序）。
-    var targetRatio: Double? { landscapeOnlyActive ? 0 : (portraitMix ? Self.portraitTarget : nil) }
+    /// 当前竖屏目标：横屏限定 0；100% 竖屏 1；70% 竖屏 0.7；推荐顺序 nil。
+    var targetRatio: Double? { landscapeOnlyActive ? 0 : portraitMixMode.targetRatio }
 
-    /// 从候选池往列表里排最多 maxN 条：竖横按目标比例均匀穿插（70% → 竖横竖竖横竖竖…），
-    /// 同方向内保持推荐原顺序；横屏限定时只取横屏。
+    /// 从候选池往列表里排最多 maxN 条：竖横按目标比例均匀穿插（100% → 全竖屏；70% → 竖横竖竖横…），
+    /// 同方向内保持推荐原顺序；横屏限定时只取横屏；推荐顺序时直接按原顺序放。
     /// relaxed = 比例凑不齐时照原顺序放（别让列表断粮）；横屏限定不放宽。
     @discardableResult
     func fill(_ maxN: Int, relaxed: Bool = false) -> Int {
@@ -1985,7 +2015,7 @@ final class DYFeedModel: ObservableObject {
         let upcoming = Array(items[keep...])
         items.removeSubrange(keep...)
         pool = upcoming + pool
-        mixCredit = 1 - Self.portraitTarget
+        mixCredit = 1 - (targetRatio ?? Self.portraitTarget)
         let placed = fill(max(upcoming.count, 6))
         if keepAll, placed < upcoming.count { fill(upcoming.count - placed, relaxed: true) }
         trimPool()
@@ -2058,7 +2088,7 @@ final class DYFeedModel: ObservableObject {
         }
     }
 
-    func reset() { items = []; hasMore = true; error = nil; pool = []; mixCredit = 1 - Self.portraitTarget }
+    func reset() { items = []; hasMore = true; error = nil; pool = []; mixCredit = 1 - (targetRatio ?? Self.portraitTarget) }
 }
 
 private struct DYFeedHostFrameKey: PreferenceKey {
@@ -6067,8 +6097,10 @@ struct DYCommentPanel: View {
     /// 滚回去之前别让可见性回调把「最上面那条」改成第一条
     @State private var restoringScroll = false
     @FocusState private var inputFocused: Bool
-    /// 点评论 / 名字回复时自动弹出键盘
-    private let replyAutoKeyboard = true
+    /// 设置里开了「屏蔽回复评论」后，点评论行不再进入回复态、不弹键盘
+    @AppStorage("douyin_block_reply_v1") private var blockReply = false
+    /// 点评论 / 名字回复时自动弹出键盘（屏蔽回复时常关）
+    private var replyAutoKeyboard: Bool { !blockReply }
 
     init(bridge: DouyinBridge, aweme: DYAweme, onClose: (() -> Void)?, focus: DYCommentFocus? = nil,
          fillsPane: Bool = false, trailingInset: CGFloat = 0, horizontalStatus: Bool = false) {
@@ -6519,6 +6551,9 @@ struct DYCommentPanel: View {
         .task { restoreDraft() }
         .onChange(of: draft) { _, text in DYCommentDraftStore.save(currentDraftKey, text: text) }
         .onChange(of: replyTo?.id) { _, _ in switchDraftTarget() }
+        .onChange(of: blockReply) { _, blocked in
+            if blocked { replyTo = nil; replyParent = nil; inputFocused = false }
+        }
         // 选着要回复的人 / 输入框里有字：半折叠下半屏不切成触控板（DYTouchpad）
         .onChange(of: replyTo != nil, initial: true) { _, busy in DYTouchpadHold.shared.composing = busy }
         .onDisappear { DYTouchpadHold.shared.composing = false }
@@ -6796,6 +6831,7 @@ struct DYCommentPanel: View {
         rowBody(c)
             .contentShape(Rectangle())
             .onTapGesture {
+                guard !blockReply else { return }   // 屏蔽回复：点评论只读，不弹键盘
                 if inputFocused, replyTo?.id == c.id { inputFocused = false; return }   // 再点同一条 = 收键盘
                 replyTo = c; replyParent = parent ?? c.parent
                 if replyAutoKeyboard { inputFocused = true }
@@ -7044,7 +7080,8 @@ struct DYCommentPanel: View {
         }
         let head = page.first(where: { $0.id == top })
         DYLiveModel.log("DDFOCUS hit aweme=\(f.awemeID) cid=\(f.cid) parent=\(f.parentCid ?? "-") target=\(target) pinned=\(head?.pinned?.count ?? 0) reply=\(f.startReply ? 1 : 0)")
-        if f.startReply, let c = page.first(where: { $0.id == target }) ?? replies[top]?.first(where: { $0.id == target }) {
+        if !blockReply, f.startReply,
+           let c = page.first(where: { $0.id == target }) ?? replies[top]?.first(where: { $0.id == target }) {
             replyTo = c
             replyParent = target == top ? nil : top
             inputFocused = true

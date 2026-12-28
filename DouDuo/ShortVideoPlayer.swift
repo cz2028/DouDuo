@@ -775,6 +775,10 @@ struct PlayerPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 playbackBadge(offlinePosition: offlinePosition)
                     .allowsHitTesting(false)
+                // 静音时常驻「取消静音」，点了即全局解除静音、立刻出声，按钮随之消失
+                if isActive, !cleanScreen, !seeking, muted, player != nil || vlc != nil {
+                    unmuteButton
+                }
                 // 平时不显示：长按下滑锁定倍速后才出现（之后点它在各档间切），滑走即收
                 if isActive, !cleanScreen, !seeking, canControlPlayback, player != nil || vlc != nil,
                    lockedBoost || rateOverride != nil {
@@ -1102,6 +1106,7 @@ struct PlayerPage: View {
                     lockedBoost = false
                     rateOverride = r
                     rateMenuOpen = false
+                    DYActionHUD.show(rateText(r), icon: "speedometer")
                 }, onDismiss: { rateMenuOpen = false })
             }
         }
@@ -1353,27 +1358,28 @@ struct PlayerPage: View {
     }
 
     @ViewBuilder private func playbackBadge(offlinePosition: Int?) -> some View {
-        if !cleanScreen {
-            if !rateBoost, !seeking, offlineBadgeVisible || voiceOver,
-               let position = offlinePosition, let offlineContext {
-                DYOfflinePlaybackIndicator(position: position, total: offlineContext.total)
-            } else if actualRate != 1 {
-                playbackSpeedBadge
-            }
+        if !cleanScreen, !rateBoost, !seeking, offlineBadgeVisible || voiceOver,
+           let position = offlinePosition, let offlineContext {
+            DYOfflinePlaybackIndicator(position: position, total: offlineContext.total)
         }
     }
 
-    private var playbackSpeedBadge: some View {
-        let detail: String?
-        if rateBoost {
-            detail = lockedBoost ? "上滑取消倍速" : "下滑锁定倍速"
-        } else {
-            detail = lockedBoost ? "已锁定本条 · 长按上滑取消" : nil
+    /// 静音时常驻的取消静音入口：与「更多 / 设置」共用 douyin_muted_v1，点了立刻出声且本按钮消失
+    private var unmuteButton: some View {
+        Button {
+            muted = false
+            DYActionHUD.show("已取消静音", icon: "speaker.wave.2")
+        } label: {
+            Label("取消静音", systemImage: "speaker.slash.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
         }
-        return DYPlaybackBadge(title: .speed(rateText(actualRate)), detail: detail,
-                               showsLockInstructions: lockedBoost && !rateBoost)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("douyin.playbackSpeedHint")
+        .buttonStyle(.plain)
+        .ddMediaGlassCapsule()
+        .accessibilityIdentifier("douyin.unmuteButton")
     }
 
     private var seekHUD: some View {

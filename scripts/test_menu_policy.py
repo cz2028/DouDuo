@@ -191,7 +191,8 @@ class MenuPolicyTests(unittest.TestCase):
         self.assertIn("added += fill(want - added)", load)
         # 凑不齐才放宽，横屏限定不放宽
         self.assertIn("if added == 0, !landscapeOnlyActive { added += fill(want, relaxed: true) }", load)
-        self.assertIn("static let portraitTarget = 0.7", FEED)
+        self.assertIn("enum DYPortraitMix: Int, CaseIterable, Identifiable", FEED)
+        self.assertIn("case .seventy: return 0.7", FEED)
 
     def test_feed_uses_recommend_endpoint_only(self):
         fetch = block(FEED, "func fetchFeed()")
@@ -243,7 +244,7 @@ for (wide, only) in [(false, false), (false, true), (true, false)] {
     preferences.removePersistentDomain(forName: suiteName)
     preferences.set(only, forKey: "douyin_wide_landscape_v1")
     let feed = DYFeedModel()
-    feed.portraitMix = true   // 11-24 起默认关，这里显式打开测穿插
+    feed.portraitMix = DYPortraitMix.seventy.rawValue   // 默认推荐顺序，这里显式选 70% 测穿插
     feed.screenWide = wide
     // 接口式素材：竖屏只占 1/5
     feed.pool = (0..<100).map { DYAweme(id: "r\($0)", isTallFrame: $0 % 5 == 0) }
@@ -278,7 +279,7 @@ wide.landscapeWhenWide = false
 precondition(!wide.landscapeOnlyActive && wide.fill(3, relaxed: true) == 3 && wide.items.suffix(3).map(\.id) == ["w0", "w2", "w4"])
 // 4) remix：当前条不动，后面的按当前规则重排
 let remix = DYFeedModel()
-remix.portraitMix = true   // 原用例假设 70% 竖屏开着：关掉限定后按竖屏优先重排
+remix.portraitMix = DYPortraitMix.seventy.rawValue   // 原用例假设 70% 竖屏开着：关掉限定后按竖屏优先重排
 remix.items = [DYAweme(id: "current", isTallFrame: true), DYAweme(id: "upcoming-tall", isTallFrame: true), DYAweme(id: "upcoming-wide")]
 remix.screenWide = true
 remix.landscapeWhenWide = true
@@ -292,7 +293,7 @@ precondition(DYFeedModel.isPortrait(DYAweme(id: "gallery", images: ["fixture"]))
 // 5) 「竖屏时固定 70% 竖屏」「横屏只放横屏」默认都关：竖着看按推荐原顺序，不再穿插
 preferences.removePersistentDomain(forName: suiteName)
 let plain = DYFeedModel()
-precondition(!plain.portraitMix && !plain.landscapeWhenWide, "11-24 起两个筛选默认关")
+precondition(plain.portraitMixMode == .recommended && !plain.landscapeWhenWide, "默认推荐顺序、横屏限定关")
 plain.pool = (0..<10).map { DYAweme(id: "p\($0)", isTallFrame: $0 % 5 == 0) }
 precondition(plain.targetRatio == nil)
 precondition(plain.fill(6) == 6 && plain.items.map(\.id) == (0..<6).map { "p\($0)" }, "off should keep original order")
@@ -300,7 +301,17 @@ plain.screenWide = true
 precondition(plain.targetRatio == nil, "both off: wide also keeps original order")
 plain.landscapeWhenWide = true
 precondition(plain.targetRatio == 0, "landscape-only still wins when wide")
-print("PASS 70% portrait interleave; toggle off keeps original order; per-orientation order kept; relaxed fallback; landscape-only filter; toggle back; remix; gallery classification")
+// 6) 100% 竖屏：严格只排竖屏，同方向保留原顺序；竖屏用尽后 strict 停住，relaxed 才兜底
+preferences.removePersistentDomain(forName: suiteName)
+let allPortrait = DYFeedModel()
+allPortrait.portraitMix = DYPortraitMix.allPortrait.rawValue
+allPortrait.pool = (0..<20).map { DYAweme(id: "a\($0)", isTallFrame: $0 % 5 == 0) }
+precondition(allPortrait.targetRatio == 1)
+precondition(allPortrait.fill(20) == 4)
+precondition(allPortrait.items.map(\.id) == ["a0", "a5", "a10", "a15"], "100% portrait order changed")
+precondition(allPortrait.fill(5) == 0 && allPortrait.fill(5, relaxed: true) == 5)
+precondition(allPortrait.portraitMixMode == .allPortrait)
+print("PASS 100%/70% portrait interleave; recommended keeps original order; per-orientation order kept; relaxed fallback; landscape-only filter; toggle back; remix; gallery classification")
 '''
         scratch = Path(tempfile.gettempdir())
         scratch.mkdir(parents=True, exist_ok=True)

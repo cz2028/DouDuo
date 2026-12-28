@@ -42,7 +42,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
     @AppStorage(DYDMNotificationSettings.notifyKey) private var dmNotifications = true
     @AppStorage("douyin_wide_landscape_v1") private var landscapeOnly = false
-    @AppStorage("douyin_portrait_mix_v1") private var portraitMix = false
+    @AppStorage("douyin_portrait_mix_v1") private var portraitMix = DYPortraitMix.recommended.rawValue
+    @AppStorage("douyin_block_reply_v1") private var blockReply = false
     @AppStorage(DYVideoQuality.wifiKey) private var wifiQuality = DYVideoQuality.auto.rawValue
     @AppStorage(DYVideoQuality.cellularKey) private var cellularQuality = DYVideoQuality.auto.rawValue
     @State private var cacheBytes: Int64?
@@ -254,9 +255,15 @@ struct DYSettingsScreen: View {
                         Toggle("横屏时只放横屏内容", isOn: $landscapeOnly).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("douyin.landscape.only")
                     }
-                    DDSettingRow(icon: "rectangle.portrait.fill", tint: DDSettingTint.blue, title: "竖屏时固定 70% 竖屏视频", subtitle: "关掉按抖音推荐原顺序") {
-                        Toggle("竖屏时固定 70% 竖屏视频", isOn: $portraitMix).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.portrait.mix")
+                    DDSettingRow(icon: "rectangle.portrait.fill", tint: DDSettingTint.blue, title: "竖屏时视频比例",
+                                 subtitle: "竖屏穿插比例或推荐原顺序") {
+                        Picker("竖屏时视频比例", selection: $portraitMix) {
+                            ForEach(DYPortraitMix.allCases) { mode in
+                                Text(mode.title).tag(mode.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.portrait.mix")
                     }
                     DDSettingRow(icon: "dot.radiowaves.left.and.right", tint: DDSettingTint.blue, title: "推荐里插入直播间") {
                         Toggle("推荐里插入直播间", isOn: $feedLive).labelsHidden().tint(Color(uiColor: .systemGreen))
@@ -271,6 +278,14 @@ struct DYSettingsScreen: View {
                             .accessibilityIdentifier("settings.feed.product")
                     }
                 } header: { Text("推荐") }
+
+                Section {
+                    DDSettingRow(icon: "bubble.left.and.bubble.right.fill", tint: DDSettingTint.blue,
+                                 title: "屏蔽回复评论", subtitle: "点评论不再弹出键盘和回复界面") {
+                        Toggle("屏蔽回复评论", isOn: $blockReply).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.block.reply")
+                    }
+                } header: { Text("评论") }
 
                 Section {
                     DDSettingRow(icon: "bell.badge.fill", tint: DDSettingTint.red, title: "应用内私信通知", subtitle: "App 内收到私信时顶部弹横幅") {
