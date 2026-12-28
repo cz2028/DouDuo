@@ -13,6 +13,8 @@
 
 > **测试环境**：iPhone Duo、iPhone 18 Pro Max · iOS `27.2`
 
+> **分支说明**：`awe-based` 分支以 [huami1314/Awe](https://github.com/huami1314/Awe) 为源项目派生，在其源码基础上进行定制；按 GPL-3.0 要求完整保留原作者版权与许可声明，详见 [NOTICE](NOTICE)。
+
 ## 功能
 
 - **视频流**：推荐、关注、同城、直播，左右滑切换，可排序、可隐藏；支持图文和实况照片。
@@ -41,7 +43,8 @@ scripts/build-ipa.sh      # 产物是未签名的 build/Awe.ipa
 
 ## 鸣谢
 
-部分接口参考了 [DouDuo](https://github.com/81199000/DouDuo) 和 [douyin-tv](https://github.com/Amor5207/douyin-tv)。
+- 特别感谢源项目作者 [@huami1314](https://github.com/huami1314) 开源 [Awe](https://github.com/huami1314/Awe)。本分支基于该项目源码派生，源码版权归原作者及贡献者所有，在此向源项目作者致谢。
+- 部分接口参考了 [DouDuo](https://github.com/81199000/DouDuo) 和 [douyin-tv](https://github.com/Amor5207/douyin-tv)。
 
 ## 免责
 
