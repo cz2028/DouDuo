@@ -661,21 +661,29 @@ private struct DYRainbowCapsuleStroke: UIViewRepresentable {
 }
 
 /// 玻璃边彩虹反光进度：很细、很淡的角向彩虹（低饱和，缓慢流转）+ 一层极淡的柔光；
-/// 底下一圈几乎看不见的白色描边当玻璃边。从胶囊左端上下分两股同时向右推进，右端合拢。
+/// 底下一圈几乎看不见的白色描边当玻璃边。
+/// 左端沿上弧向右、右端沿下弧向左同时推进，满进度时两股首尾相连成一整圈。
+/// 两股共用一条闭合路径：2 组 conic 渐变 + 2 个 mask（旧实现各 4 组），柔光改用纯色粗描边，
+/// 大幅减少渲染服务每帧合成层数。
 final class DYRainbowCapsuleView: UIView {
     private struct StrokeLayer {
         let box: CALayer
         let gradient: CAGradientLayer
         let mask: CAShapeLayer
-        let isTop: Bool
+        let glow: CAShapeLayer
+        /// 在闭合路径上的起点比例：上股 0（左中点），下股 0.5（右中点）
+        let startFraction: CGFloat
     }
     private let track = CAShapeLayer()
-    private var glowLayers: [StrokeLayer] = []   // 下半先加、上半后加：先柔光后彩线
-    private var lineLayers: [StrokeLayer] = []
+    private var strokes: [StrokeLayer] = []
     private var last: Double = -1
+    private var cachedBounds: CGRect = .zero
     private var lineWidth: CGFloat = 1.2
     // 仅加粗已播放的彩线，底轨和柔光保持原宽，避免跟深色胶囊的描边混在一起。
     private var progressScale: CGFloat = 1.5
+    private var lineOpacity: Float = 0.42
+    private var glowOpacity: Float = 0.12
+    private var baseWidth: CGFloat = 1.2
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -689,42 +697,49 @@ final class DYRainbowCapsuleView: UIView {
         // 彩虹：饱和但不刺眼，首尾同色让角向渐变接缝看不出来
         let hues: [CGFloat] = [0.0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1.0]
         let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.45, brightness: 1, alpha: 1).cgColor }
-        func makeLayers() -> [StrokeLayer] {
-            [false, true].map { isTop in
-                let box = CALayer(), gradient = CAGradientLayer(), mask = CAShapeLayer()
-                gradient.type = .conic
-                gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-                gradient.endPoint = CGPoint(x: 0.5, y: 0)
-                gradient.colors = colors
-                box.addSublayer(gradient)
-                mask.fillColor = UIColor.clear.cgColor
-                mask.strokeColor = UIColor.black.cgColor
-                mask.lineCap = .round
-                mask.strokeStart = 0
-                mask.strokeEnd = 0
-                box.mask = mask
-                layer.addSublayer(box)
-                return StrokeLayer(box: box, gradient: gradient, mask: mask, isTop: isTop)
-            }
+        // 上股从左中点起、下股从右中点起；先铺柔光、再铺彩线
+        var made: [StrokeLayer] = []
+        for start in [CGFloat(0), CGFloat(0.5)] {
+            let box = CALayer(), gradient = CAGradientLayer(), mask = CAShapeLayer(), glow = CAShapeLayer()
+            gradient.type = .conic
+            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+            gradient.endPoint = CGPoint(x: 0.5, y: 0)
+            gradient.colors = colors
+            box.addSublayer(gradient)
+            box.opacity = lineOpacity
+            mask.fillColor = UIColor.clear.cgColor
+            mask.strokeColor = UIColor.black.cgColor
+            mask.lineCap = .round
+            mask.strokeStart = start
+            mask.strokeEnd = start
+            box.mask = mask
+
+            glow.fillColor = UIColor.clear.cgColor
+            glow.strokeColor = UIColor.white.cgColor
+            glow.lineCap = .round
+            glow.strokeStart = start
+            glow.strokeEnd = start
+            glow.opacity = glowOpacity
+
+            layer.addSublayer(glow)
+            layer.addSublayer(box)
+            made.append(StrokeLayer(box: box, gradient: gradient, mask: mask, glow: glow, startFraction: start))
         }
-        glowLayers = makeLayers()
-        lineLayers = makeLayers()
-        lineLayers.forEach { $0.box.opacity = lineOpacity }
-        glowLayers.forEach { $0.box.opacity = glowOpacity }
+        strokes = made
     }
     required init?(coder: NSCoder) { fatalError() }
-    private var lineOpacity: Float = 0.42
-    private var glowOpacity: Float = 0.12
-    private var baseWidth: CGFloat = 1.2
 
     /// 灵动岛外圈用：更粗、更亮（导航胶囊外圈保持默认的淡反光）
     func setStyle(width: CGFloat, line: Float, glow: Float, track trackAlpha: CGFloat) {
         progressScale = 1
         baseWidth = width; lineWidth = width
         lineOpacity = line; glowOpacity = glow
-        lineLayers.forEach { $0.box.opacity = line }
-        glowLayers.forEach { $0.box.opacity = glow }
+        for s in strokes {
+            s.box.opacity = line
+            s.glow.opacity = glow
+        }
         track.strokeColor = UIColor.white.withAlphaComponent(trackAlpha).cgColor
+        cachedBounds = .zero
         setNeedsLayout()
     }
 
@@ -736,89 +751,71 @@ final class DYRainbowCapsuleView: UIView {
     /// 彩虹缓慢转圈：进度头的颜色一直在变，像流光。开了「减弱动态效果」就不转。
     private func spin() {
         guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
-        for g in (glowLayers + lineLayers).map(\.gradient) where g.animation(forKey: "spin") == nil {
-            let a = CABasicAnimation(keyPath: "transform.rotation.z")
-            a.fromValue = 0
-            a.toValue = 2 * Double.pi
-            a.duration = 8
-            a.repeatCount = .infinity
-            a.isRemovedOnCompletion = false
-            g.add(a, forKey: "spin")
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = 0
+        a.toValue = 2 * Double.pi
+        a.duration = 8
+        a.repeatCount = .infinity
+        a.isRemovedOnCompletion = false
+        for s in strokes where s.gradient.animation(forKey: "spin") == nil {
+            s.gradient.add(a, forKey: "spin")
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard bounds != cachedBounds else { return }
+        cachedBounds = bounds
         CATransaction.begin(); CATransaction.setDisableActions(true)
         let progressWidth = lineWidth * progressScale
         let inset = bounds.insetBy(dx: progressWidth / 2, dy: progressWidth / 2)
         let path = Self.capsulePath(inset)
-        let halves = Self.halfPaths(inset)
         // 渐变层做成覆盖整块的正方形，转起来不露角
         let side = hypot(bounds.width, bounds.height) + 24
         let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         track.frame = bounds; track.path = path; track.lineWidth = lineWidth
-        for (layers, width) in [(glowLayers, lineWidth * 3.5), (lineLayers, progressWidth)] {
-            for l in layers {
-                l.box.frame = bounds
-                l.gradient.frame = square
-                l.mask.frame = bounds
-                l.mask.path = l.isTop ? halves.top : halves.bottom
-                l.mask.lineWidth = width
-            }
+        for s in strokes {
+            s.box.frame = bounds
+            s.gradient.frame = square
+            s.mask.frame = bounds
+            s.mask.path = path
+            s.mask.lineWidth = progressWidth
+            s.glow.frame = bounds
+            s.glow.path = path
+            s.glow.lineWidth = lineWidth * 3.5
         }
         CATransaction.commit()
         spin()
     }
 
-    /// 完整胶囊闭合底轨（横着的灵动岛走横胶囊；方形即圆）
+    /// 完整闭合胶囊路径：从左中点出发，先沿上半圈到右中点（前半 0~0.5），
+    /// 再沿下半圈回左中点（后半 0.5~1）。两股各占一半周长、方向相反，进度满即闭合。
+    /// 横胶囊是上下两条直线 + 两侧半圆；竖/方形即圆。
     static func capsulePath(_ r: CGRect) -> CGPath {
         let radius = min(r.width, r.height) / 2
         let p = UIBezierPath()
         p.move(to: CGPoint(x: r.minX, y: r.midY))
         if r.width > r.height {
+            // 上半圈：左中点 → 左半圆向上 → 上直线 → 右半圆向下 → 右中点
             p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
-                     startAngle: .pi, endAngle: .pi / 2, clockwise: false)
-            p.addLine(to: CGPoint(x: r.maxX - radius, y: r.maxY))
+                     startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
+            p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
             p.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
-                     startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: false)
-            p.addLine(to: CGPoint(x: r.minX + radius, y: r.minY))
+                     startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+            // 下半圈：右中点 → 右半圆向下 → 下直线 → 左半圆向上 → 左中点
+            p.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
+                     startAngle: 0, endAngle: .pi / 2, clockwise: true)
+            p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
             p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
-                     startAngle: 1.5 * .pi, endAngle: .pi, clockwise: false)
-            p.close()
-            return p.cgPath
-        }
-        p.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
-                 startAngle: .pi, endAngle: -.pi, clockwise: false)
-        return p.cgPath
-    }
-
-    /// 从左中点分成上下两股、同时向右推进，在右中点合拢（两股各走完整周长的一半）
-    static func halfPaths(_ r: CGRect) -> (top: CGPath, bottom: CGPath) {
-        let radius = min(r.width, r.height) / 2
-        let top = UIBezierPath(), bottom = UIBezierPath()
-        if r.width > r.height {
-            top.move(to: CGPoint(x: r.minX, y: r.midY))
-            top.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
-                       startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
-            top.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
-            top.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
-                       startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-            bottom.move(to: CGPoint(x: r.minX, y: r.midY))
-            bottom.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
-                          startAngle: .pi, endAngle: .pi / 2, clockwise: false)
-            bottom.addLine(to: CGPoint(x: r.maxX - radius, y: r.maxY))
-            bottom.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
-                          startAngle: .pi / 2, endAngle: 0, clockwise: false)
+                     startAngle: .pi / 2, endAngle: .pi, clockwise: true)
         } else {
-            top.move(to: CGPoint(x: r.minX, y: r.midY))
-            top.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
-                       startAngle: .pi, endAngle: 0, clockwise: true)
-            bottom.move(to: CGPoint(x: r.minX, y: r.midY))
-            bottom.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
-                          startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+            p.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
+                     startAngle: .pi, endAngle: 0, clockwise: true)
+            p.addArc(withCenter: CGPoint(x: r.midX, y: r.midY), radius: radius,
+                     startAngle: 0, endAngle: .pi, clockwise: true)
         }
-        return (top.cgPath, bottom.cgPath)
+        p.close()
+        return p.cgPath
     }
 
     /// 拖动进度时稍粗稍亮，方便看清位置；松手回到淡淡的反光
@@ -826,8 +823,11 @@ final class DYRainbowCapsuleView: UIView {
         let w: CGFloat = on ? max(2.5, baseWidth + 1) : baseWidth
         guard w != lineWidth else { return }
         lineWidth = w
-        lineLayers.forEach { $0.box.opacity = on ? max(0.9, lineOpacity) : lineOpacity }
-        glowLayers.forEach { $0.box.opacity = on ? max(0.35, glowOpacity) : glowOpacity }
+        for s in strokes {
+            s.box.opacity = on ? max(0.9, lineOpacity) : lineOpacity
+            s.glow.opacity = on ? max(0.35, glowOpacity) : glowOpacity
+        }
+        cachedBounds = .zero
         setNeedsLayout()
     }
 
@@ -840,7 +840,12 @@ final class DYRainbowCapsuleView: UIView {
         CATransaction.begin()
         if back { CATransaction.setDisableActions(true) }
         else { CATransaction.setAnimationDuration(0.25); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear)) }
-        for l in glowLayers + lineLayers { l.mask.strokeEnd = v }
+        // 上股 [0, 0.5v] 从左往上，下股 [0.5, 0.5+0.5v] 从右往下，v=1 时刚好铺满整圈
+        for s in strokes {
+            let end = s.startFraction + 0.5 * v
+            s.mask.strokeEnd = end
+            s.glow.strokeEnd = end
+        }
         CATransaction.commit()
     }
 }

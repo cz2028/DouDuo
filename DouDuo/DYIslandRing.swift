@@ -59,13 +59,13 @@ enum DYCameraCutout {
 struct DYIslandProgressRing: View {
     static let gap: CGFloat = 3
     static let lineWidth: CGFloat = 2.5
-    @ObservedObject private var progress = DDRailProgress.shared
     var body: some View {
         GeometryReader { g in
             if let hole = DYCameraCutout.find(in: g) {
                 let pad = Self.gap + Self.lineWidth / 2
                 let box = hole.insetBy(dx: -pad, dy: -pad)
-                DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking)
+                // 只让内圈订阅进度，别让挖孔探测（读到窗口、KVC）每 0.25s 重跑
+                DYIslandRainbowLive(lineWidth: Self.lineWidth)
                     .frame(width: box.width, height: box.height)
                     .position(x: box.midX, y: box.midY)
             }
@@ -74,7 +74,17 @@ struct DYIslandProgressRing: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("douyin.island.progress")
-        .accessibilityValue("\(Int(progress.fraction * 100))%")
+    }
+}
+
+/// 进度隔离层：只重画彩虹描边，不触发外层灵动岛几何计算
+private struct DYIslandRainbowLive: View {
+    @ObservedObject private var progress = DDRailProgress.shared
+    let lineWidth: CGFloat
+    var body: some View {
+        DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking,
+                              lineWidth: lineWidth)
+            .accessibilityValue("\(Int(progress.fraction * 100))%")
     }
 }
 

@@ -328,9 +328,22 @@ final class PageLife {
         if abs(f - self.fraction) > 0.005 || f == 0 || f == 1 { self.fraction = f }
         if self.seeking != seeking { self.seeking = seeking }
         // 时间只在整秒变化时发布，别让文案区每 0.25s 跟着重绘
-        if let c = current, c.isFinite, Int(c) != Int(self.current) { self.current = c }
-        if let d = duration, d.isFinite, d != self.duration { self.duration = d }
+        if let c = current, c.isFinite, Int(c) != Int(self.current) {
+            self.current = c
+            DYRailTimeClock.shared.current = c
+        }
+        if let d = duration, d.isFinite, d != self.duration {
+            self.duration = d
+            DYRailTimeClock.shared.duration = d
+        }
     }
+}
+
+/// 整秒时钟：时间文字只订阅这一颗，跟 0.5% 粒度的进度发布彻底分开
+@MainActor final class DYRailTimeClock: ObservableObject {
+    static let shared = DYRailTimeClock()
+    @Published var current: Double = 0
+    @Published var duration: Double = 0
 }
 
 extension Notification.Name {
@@ -949,7 +962,7 @@ struct PlayerPage: View {
         // ⚠️ 不能在 current 的 setter 里直接推：setter 常在播放器时间回调里调，那个闭包捕获的是旧的 PlayerPage 副本，
         // 里面的 isActive 是挂回调时的值（预热时 = false）→ 极简模式进度环永远不动。
         // onReceive 每次都用当前这一版视图跑，且不会让 PlayerPage 整页重算。
-        .onReceive(clock.$current) { _ in pushRailProgress(); syncTouchpad() }
+        .onReceive(clock.$current) { _ in pushRailProgress(); if touchpadEngaged { syncTouchpad() } }
         .onChange(of: touchpadEngaged) { _, _ in syncTouchpad() }
         .onChange(of: isPlaying) { _, _ in syncTouchpad(); syncScreenAwake() }
         .onChange(of: userPaused) { _, paused in
@@ -2885,6 +2898,7 @@ enum DYResumePolicy {
     private static let target = Tick()
 
     static func begin(_ what: String, mode: String, player p: AVPlayer?) {
+        guard DDFrameRateCap.liveProbes else { return }
         link?.invalidate()
         label = "\(what) mode=\(mode)"; player = p
         start = CACurrentMediaTime(); last = 0; maxGap = 0; drops = 0; stallAt = []; lastT = -1; frozen = 0; frozenEarly = 0; maxJump = 0

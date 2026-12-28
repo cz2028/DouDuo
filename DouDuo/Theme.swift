@@ -94,16 +94,18 @@ extension ShapeStyle where Self == Color {
 // MARK: - 液态玻璃圆按钮（iOS 26+ glassEffect；低版本回退 ultraThinMaterial 圆底）
 
 extension View {
-    /// 液态玻璃圆底：iOS 26+ 用 `.glassEffect(.regular.interactive(), in: .circle)`；
-    /// 传入 tint 表示选中态（点赞红 / 收藏黄），用 `.regular.tint(color.opacity(0.22)).interactive()`；
+    /// 液态玻璃圆底：iOS 26+ 用 `.glassEffect(.regular, in: .circle)`；
+    /// 传入 tint 表示选中态（点赞红 / 收藏黄），用 `.regular.tint(color.opacity(0.22))`；
     /// iOS 26 以下回退 `.ultraThinMaterial` 圆底（选中态叠一层 22% 的 tint）。
+    /// 不用 `.interactive()`：玻璃按压交互会让每个实例额外跟踪指针/滚动，播放页多个玻璃层叠在动态视频上
+    /// 时每帧合成开销明显；去掉后材质外观与点击行为不变。
     @ViewBuilder
     func ddGlassCircle(_ tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.foregroundStyle(.primary).glassEffect(.regular.tint(tint.opacity(0.22)).interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.regular.tint(tint.opacity(0.22)), in: .circle)
             } else {
-                self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .circle)
+                self.foregroundStyle(.primary).glassEffect(.regular, in: .circle)
             }
         } else {
             self
@@ -119,7 +121,7 @@ extension View {
     @ViewBuilder
     func ddGlassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            self.foregroundStyle(.primary).glassEffect(.regular.interactive(), in: .capsule)
+            self.foregroundStyle(.primary).glassEffect(.regular, in: .capsule)
         } else {
             self.foregroundStyle(.primary).background(.ultraThinMaterial, in: Capsule())
         }

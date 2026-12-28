@@ -63,9 +63,43 @@ class TikTokConceptMode(unittest.TestCase):
         ring = (ROOT / 'DouDuo' / 'DYConceptChrome.swift').read_text().split('final class DYRainbowCapsuleView: UIView')[1]
         self.assertIn('progressScale: CGFloat = 1.5', ring)
         self.assertIn('progressScale = 1', ring.split('func setStyle(')[1].split('}')[0])
-        self.assertIn('lineMask, progressWidth)', ring)
         self.assertIn('track.lineWidth = lineWidth', ring)
-        self.assertIn('glowMask, lineWidth * 3.5', ring)
+        self.assertIn('s.mask.lineWidth = progressWidth', ring)
+        self.assertIn('s.glow.lineWidth = lineWidth * 3.5', ring)
+        # 左端往上、右端往下：一条闭合路径分两股同步推进，满进度闭合
+        self.assertIn('for start in [CGFloat(0), CGFloat(0.5)]', ring)
+        self.assertIn('let end = s.startFraction + 0.5 * v', ring)
+        self.assertIn('s.mask.strokeEnd = end', ring)
+        self.assertIn('s.glow.strokeEnd = end', ring)
+        self.assertIn('s.mask.path = path', ring)
+        # 性能优化：2 组渐变 + 路径缓存，SwiftUI 侧不订阅进度的玻璃胶囊
+        self.assertIn('guard bounds != cachedBounds else { return }', ring)
+        feed = (ROOT / 'DouDuo' / 'DouyinFeedView.swift').read_text()
+        dock = feed.split('private struct DYIslandDockProgress<Content: View>: View {')[1].split('/// 只订阅进度的彩虹外圈')[0]
+        self.assertNotIn('@ObservedObject private var progress', dock)
+        self.assertIn('DYIslandDockRing()', dock)
+        self.assertIn('DYIslandDockTime(fg: fg)', dock)
+        feed_tail = feed.split('private struct DYIslandDockTime: View {')[1]
+        self.assertIn('DYRailTimeClock.shared', feed_tail)
+        player = (ROOT / 'DouDuo' / 'ShortVideoPlayer.swift').read_text()
+        self.assertIn('final class DYRailTimeClock: ObservableObject', player)
+
+    def test_app_perf_optimizations(self):
+        theme = (ROOT / 'DouDuo' / 'Theme.swift').read_text()
+        glass_lines = [l for l in theme.splitlines() if 'glassEffect(' in l]
+        self.assertTrue(glass_lines)
+        self.assertFalse(any('.interactive()' in l for l in glass_lines))
+        self.assertIn('glassEffect(.regular, in: .capsule)', theme)
+        cap = (ROOT / 'DouDuo' / 'DDFrameRateCap.swift').read_text()
+        self.assertIn('static let liveProbes: Bool', cap)
+        self.assertIn('DOUDUO_PROBE', cap)
+        swipe = (ROOT / 'DouDuo' / 'DYSwipeProbe.swift').read_text()
+        self.assertIn('guard DDFrameRateCap.liveProbes else { return }', swipe)
+        player = (ROOT / 'DouDuo' / 'ShortVideoPlayer.swift').read_text()
+        self.assertIn('guard DDFrameRateCap.liveProbes else { return }', player)
+        self.assertIn('if touchpadEngaged { syncTouchpad() }', player)
+        danmaku = (ROOT / 'DouDuo' / 'DYDanmakuEngine.swift').read_text()
+        self.assertIn('qos: .utility', danmaku)
 
     def test_settings_groups(self):
         settings = (ROOT / 'DouDuo' / 'DYSettingsScreen.swift').read_text()

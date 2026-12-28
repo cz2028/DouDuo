@@ -14,4 +14,15 @@ enum DDFrameRateCap {
 
     /// 诊断探针用：只量间隔、不画东西，没必要把屏幕拉到 120Hz
     static let probe = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+
+    /// 逐帧诊断探针（滑动 / 长按加速 / 长帧 marks）在正式包默认关闭：
+    /// 每次滑动和长按都会多起一条 60Hz CADisplayLink，长帧时还会在主线程过滤 marks 并写诊断日志，
+    /// 跟播放争主线程。仅在 DEBUG 或启动环境变量 DOUDUO_PROBE=1 时启用。
+    static let liveProbes: Bool = {
+        #if DEBUG
+        return true
+        #else
+        return ProcessInfo.processInfo.environment["DOUDUO_PROBE"] == "1"
+        #endif
+    }()
 }

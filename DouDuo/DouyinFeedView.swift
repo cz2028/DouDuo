@@ -3436,12 +3436,12 @@ private struct DYCaptionProgress: View {
     }
 }
 
-/// TikTok 概念版底部「灵动岛」进度胶囊：透明液态玻璃，外圈彩虹进度圈从左侧起算；
+/// TikTok 概念版底部「灵动岛」进度胶囊：透明液态玻璃，外圈彩虹进度圈左端往上、右端往下同时推进；
 /// 左侧放头像与作者信息、右侧放播放时间；长按 0.22 秒后左右拖动即可 seek 当前视频。
+/// 本层不订阅进度：避免每 0.25s 重算玻璃胶囊、头像与文案（卡顿主因），由两颗小视图单独订阅。
 private struct DYIslandDockProgress<Content: View>: View {
     let fg: Color
     @ViewBuilder let content: () -> Content
-    @ObservedObject private var progress = DDRailProgress.shared
     @State private var holdTask: Task<Void, Never>?
     @State private var seekArmed = false
     @State private var startFraction: Double = 0
@@ -3453,7 +3453,7 @@ private struct DYIslandDockProgress<Content: View>: View {
                 HStack(spacing: 8) {
                     content()
                     Spacer(minLength: 4)
-                    timeLine
+                    DYIslandDockTime(fg: fg)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
@@ -3461,8 +3461,7 @@ private struct DYIslandDockProgress<Content: View>: View {
             .frame(width: g.size.width, height: g.size.height)
             .ddMediaGlassCapsule()
             .overlay(
-                DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking,
-                                      lineWidth: 2.5)
+                DYIslandDockRing()
                     .allowsHitTesting(false)
             )
             .contentShape(Capsule())
@@ -3472,29 +3471,18 @@ private struct DYIslandDockProgress<Content: View>: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("视频进度，长按左右拖动")
-        .accessibilityValue("\(Self.formatTime(progress.current)) / \(Self.formatTime(progress.duration))")
-    }
-
-    private var timeLine: some View {
-        HStack(spacing: 4) {
-            Text(Self.formatTime(progress.current))
-            Text("/")
-            Text(Self.formatTime(progress.duration))
-        }
-        .font(.caption2.monospacedDigit())
-        .foregroundStyle(fg.opacity(0.9))
-        .themeShadow(.mediaLabel)
     }
 
     /// 按住 0.22 秒才进入 seek，避免点点赞排 / 上下滑切视频时误触；
     /// 进入后按手指相对位移换算目标秒数，走播放器现有的预览与落点逻辑。
     private func pressDrag(_ g: GeometryProxy) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+        let rail = DDRailProgress.shared
+        return DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { v in
-                guard progress.duration > 0 else { return }
+                guard rail.duration > 0 else { return }
                 if !seekArmed {
                     if holdTask == nil {
-                        let frac = progress.fraction
+                        let frac = rail.fraction
                         let x = v.location.x
                         holdTask = Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 220_000_000)
@@ -3509,7 +3497,7 @@ private struct DYIslandDockProgress<Content: View>: View {
                 }
                 let f = max(0, min(1, startFraction + (v.location.x - startX) / max(g.size.width, 1)))
                 NotificationCenter.default.post(name: .dyRailSeekChange, object: nil,
-                                                userInfo: ["target": f * progress.duration])
+                                                userInfo: ["target": f * rail.duration])
             }
             .onEnded { _ in
                 holdTask?.cancel()
@@ -3519,6 +3507,32 @@ private struct DYIslandDockProgress<Content: View>: View {
                     NotificationCenter.default.post(name: .dyRailSeekEnd, object: nil)
                 }
             }
+    }
+}
+
+/// 只订阅进度的彩虹外圈，玻璃胶囊本体不跟着重绘
+private struct DYIslandDockRing: View {
+    @ObservedObject private var progress = DDRailProgress.shared
+    var body: some View {
+        DYIslandRainbowStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking,
+                              lineWidth: 2.5)
+    }
+}
+
+/// 只订阅整秒时钟的播放时间，不跟 0.5% 粒度的进度一起重绘
+private struct DYIslandDockTime: View {
+    let fg: Color
+    @ObservedObject private var clock = DYRailTimeClock.shared
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(Self.formatTime(clock.current))
+            Text("/")
+            Text(Self.formatTime(clock.duration))
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(fg.opacity(0.9))
+        .themeShadow(.mediaLabel)
+        .accessibilityValue("\(Self.formatTime(clock.current)) / \(Self.formatTime(clock.duration))")
     }
 
     private static func formatTime(_ s: Double) -> String {

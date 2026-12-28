@@ -17,6 +17,7 @@ enum DYSwipeProbe {
     private static let target = Tick()
 
     static func lift() {
+        guard DDFrameRateCap.liveProbes else { return }
         liftAt = CACurrentMediaTime(); activeAt = 0; rateAt = 0; playingAt = 0
         maxGap = 0; drops = 0; lastFrame = 0
         link?.invalidate()
@@ -35,6 +36,7 @@ enum DYSwipeProbe {
     /// 阶段打点：长帧发生时，把这帧前后 150ms 内做过什么事打出来，定位主线程被谁占住
     private static var marks: [(t: CFTimeInterval, s: String)] = []
     static func mark(_ text: String) {
+        guard DDFrameRateCap.liveProbes else { return }
         let now = CACurrentMediaTime()
         marks.append((now, text))
         if marks.count > 200 { marks.removeFirst(100) }
