@@ -3406,11 +3406,10 @@ private struct DYCaptionProgress: View {
     }
 }
 
-/// TikTok 概念版底部「灵动岛」进度外框：透明液态玻璃胶囊（与右侧按钮栏同款），
-/// 外圈用源项目同款彩虹进度圈；长按 0.22 秒后左右拖动即可 seek 当前视频。
+/// TikTok 概念版底部「灵动岛」进度胶囊：透明液态玻璃，外圈彩虹进度圈从左侧起算；
+/// 左侧放头像与作者信息、右侧放播放时间；长按 0.22 秒后左右拖动即可 seek 当前视频。
 private struct DYIslandDockProgress<Content: View>: View {
     let fg: Color
-    let hasContent: Bool
     @ViewBuilder let content: () -> Content
     @ObservedObject private var progress = DDRailProgress.shared
     @State private var holdTask: Task<Void, Never>?
@@ -3421,12 +3420,13 @@ private struct DYIslandDockProgress<Content: View>: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                VStack(spacing: 2) {
+                HStack(spacing: 8) {
+                    content()
+                    Spacer(minLength: 4)
                     timeLine
-                    if hasContent { content() }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, hasContent ? 6 : 0)
+                .padding(.vertical, 4)
             }
             .frame(width: g.size.width, height: g.size.height)
             .ddMediaGlassCapsule()
@@ -3438,7 +3438,7 @@ private struct DYIslandDockProgress<Content: View>: View {
             .contentShape(Capsule())
             .highPriorityGesture(pressDrag(g))
         }
-        .frame(height: hasContent ? 64 : 36)
+        .frame(height: 48)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("视频进度，长按左右拖动")
@@ -5017,37 +5017,39 @@ struct DYUpstreamVideoPage: View {
                 // 直板机横屏时这一行贴左缘，正好压在灵动岛上：相交就整行往屏内让开
                 .modifier(DYIslandSideAvoid())
             }
-            HStack(spacing: 8) {
-                Button(action: { if !boost.blocksTap { onAuthor() } }) {
-                    HStack(spacing: 8) {
-                        CachedAsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { img in
-                            img.resizable().scaledToFill()
-                        } placeholder: { theme.media.chromeFill.color(for: scheme) }
-                        .frame(width: 34, height: 34)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(fg.opacity(0.9), lineWidth: 1))
-                        .overlay(alignment: .bottomTrailing) {
-                            // 已关注：绿色对勾；未关注：红色加号。follow_status > 0 即已关注（互关为 2）。
-                            // 主页 / 右侧加号里关注过的以 bridge 记下的为准，返回后立即变对勾
-                            let followed = followedOverride ?? ((item.author.follow ?? 0) > 0)
-                            DYAuthorFollowMark(followed: followed)
-                                .offset(x: 3, y: 3)
-                                .accessibilityIdentifier(followed ? "douyin.author.followed" : "douyin.author.notfollowed")
+            // TikTok 概念版：头像 / 昵称 / 日期地点都移进下面的「灵动岛」进度胶囊，文案留在上方
+            if !chromeMode.bottomActions {
+                HStack(spacing: 8) {
+                    Button(action: { if !boost.blocksTap { onAuthor() } }) {
+                        HStack(spacing: 8) {
+                            CachedAsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { img in
+                                img.resizable().scaledToFill()
+                            } placeholder: { theme.media.chromeFill.color(for: scheme) }
+                            .frame(width: 34, height: 34)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(fg.opacity(0.9), lineWidth: 1))
+                            .overlay(alignment: .bottomTrailing) {
+                                // 已关注：绿色对勾；未关注：红色加号。follow_status > 0 即已关注（互关为 2）。
+                                // 主页 / 右侧加号里关注过的以 bridge 记下的为准，返回后立即变对勾
+                                let followed = followedOverride ?? ((item.author.follow ?? 0) > 0)
+                                DYAuthorFollowMark(followed: followed)
+                                    .offset(x: 3, y: 3)
+                                    .accessibilityIdentifier(followed ? "douyin.author.followed" : "douyin.author.notfollowed")
+                            }
+                            Text(item.author.name).font(.subheadline.weight(.semibold)).foregroundStyle(fg).lineLimit(1)
                         }
-                        Text(item.author.name).font(.subheadline.weight(.semibold)).foregroundStyle(fg).lineLimit(1)
                     }
+                    .buttonStyle(.plain)
+                    .modifier(DYHoldBoost(control: boost))
+                    .accessibilityIdentifier("douyin.author")
                 }
-                .buttonStyle(.plain)
-                .modifier(DYHoldBoost(control: boost))
-                .accessibilityIdentifier("douyin.author")
+                DYWorkMetadataText(item: item, active: isCurrent)
+                    // 日期 / 发布地这一行缩到看得清就行（所有模式统一）
+                    .font(.system(size: DYTikTokBar.metadata))
+                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            DYWorkMetadataText(item: item, active: isCurrent)
-                // TikTok 概念版：日期 / 发布地这一行缩到看得清就行
-                // 日期 / 发布地这一行缩到看得清就行（所有模式统一）
-                .font(.system(size: DYTikTokBar.metadata))
-                .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
             if !item.desc.isEmpty {
                 DYExpandableTitle(text: item.desc, foreground: fg,
                                   secondary: theme.media.onMediaSecondary.color(for: scheme),
@@ -5153,21 +5155,37 @@ struct DYUpstreamVideoPage: View {
         onCollect()
     }
 
-    /// TikTok 概念版：作者文案下面接一排横向按钮；其它模式只有作者文案
+    /// TikTok 概念版：文案在上，透明玻璃胶囊里放头像 / 作者信息 / 播放时间，
+    /// 外圈彩虹进度圈，长按 0.22 秒后左右拖动可 seek；其它模式只有作者文案
     @ViewBuilder
     private func infoAndActions(_ fg: Color) -> some View {
         if chromeMode.bottomActions {
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 info(fg)
-                // 原来点赞数值那部分改成透明液态玻璃「灵动岛」胶囊：外圈是源项目同款彩虹进度圈，
-                // 长按 0.22 秒后左右拖动可 seek；点赞数值排展开时嵌在胶囊里，收起时只留时间。
                 if item.images.isEmpty && isCurrent {
-                    DYIslandDockProgress(fg: fg, hasContent: !fold.folded) {
-                        bottomActionBar(fg)
+                    DYIslandDockProgress(fg: fg) {
+                        HStack(spacing: 8) {
+                            CachedAsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { img in
+                                img.resizable().scaledToFill()
+                            } placeholder: { theme.media.chromeFill.color(for: scheme) }
+                            .frame(width: 30, height: 30)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(fg.opacity(0.9), lineWidth: 1))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.author.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(fg)
+                                    .lineLimit(1)
+                                DYWorkMetadataText(item: item, active: isCurrent)
+                                    .font(.system(size: DYTikTokBar.metadata))
+                                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                                    .lineLimit(1)
+                            }
+                        }
                     }
-                } else if !fold.folded {
-                    bottomActionBar(fg)
                 }
+                // 点赞数值排默认隐藏，眼睛展开时显示在胶囊下方
+                if !fold.folded { bottomActionBar(fg) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
