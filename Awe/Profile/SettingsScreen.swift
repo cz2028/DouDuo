@@ -13,6 +13,7 @@ struct SettingsScreen: View {
     @AppStorage(Appearance.key) private var appearance = 0
     @AppStorage("play.autonext") private var autoNext = false
     @AppStorage(AweMute.launchKey) private var launchMuted = false
+    @AppStorage(AweFeedLive.key) private var feedLive = true
 
     var body: some View {
         Form {
@@ -27,6 +28,12 @@ struct SettingsScreen: View {
                     Toggle("打开时默认静音", isOn: $launchMuted).tint(.green)
                 } footer: {
                     Text("每次打开 App 时默认静音播放，不打断正在播放的音乐；按音量键可解除静音。")
+                }
+                Section {
+                    Toggle("推荐里插入直播间", isOn: $feedLive).tint(.green)
+                        .onChange(of: feedLive) { _, _ in router.recommended.applyLivePreference() }
+                } footer: {
+                    Text("打开后推荐里会混入正在直播的房间，点进去可看直播间；关闭后推荐只刷短视频。")
                 }
                 Section {
                     Picker("竖屏视频比例", selection: $portraitMix) {

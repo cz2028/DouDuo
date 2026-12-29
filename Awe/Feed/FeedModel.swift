@@ -213,6 +213,35 @@ final class FeedModel: Hashable {
         cursor = r.1
     }
 
+    /// 设置里开关「推荐里插入直播间」：关掉立即把当前条后面的直播拿掉并清候选池、补足视频；
+    /// 打开则补两张直播卡到当前条后面，正在看的这条不动、不打断播放
+    func applyLivePreference() {
+        guard mix != nil else { return }
+        if !AweFeedLive.isEnabled {
+            mix?.removeLives()
+            let kept = Array(posts.prefix(index + 1))
+            var seen = Set(kept.map(\.id))
+            let rest = posts.dropFirst(index + 1).filter { $0.live == nil && seen.insert($0.id).inserted }
+            if rest.count != posts.count - index - 1 {
+                posts = kept + rest
+                onChange?(false)
+            }
+            if posts.count - index <= 6, hasMore { Task { await loadMore() } }
+        } else {
+            Task { await insertLivesAhead() }
+        }
+    }
+
+    private func insertLivesAhead() async {
+        let mine = epoch
+        guard let batch = try? await AweClient.shared.recommended(), mine == epoch, AweFeedLive.isEnabled else { return }
+        let existing = Set(posts.map(\.id))
+        let lives = batch.filter { $0.live != nil && !existing.contains($0.id) }
+        guard !lives.isEmpty else { return }
+        posts.insert(contentsOf: Array(lives.prefix(2)), at: min(index + 2, posts.count))
+        onChange?(false)
+    }
+
     /// 设置里改了竖屏比例：当前条之后的重新排，当前这条不动
     func remixUpcoming() {
         guard let mix, index + 1 < posts.count else { return }

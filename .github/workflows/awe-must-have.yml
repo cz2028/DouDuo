@@ -25,5 +25,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: 检查 6 项必补功能
+      - name: 检查 必补功能
         run: python3 scripts/awe-sync-check.py

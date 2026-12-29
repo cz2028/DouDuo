@@ -2,20 +2,21 @@
 # -*- coding: utf-8 -*-
 """Awe 上游同步必补功能检查。
 
-同步 huami1314/Awe 上游源码后，检查 6 项定制功能是否还在：
+同步 huami1314/Awe 上游源码后，检查 7 项定制功能是否还在：
   1. 双击打开评论区
   2. 现在的彩虹进度条（底部玻璃胶囊外圈）
   3. 现在的倍速逻辑
   4. 视频竖屏比例三档
   5. 按钮栏的隐藏逻辑
   6. 静音逻辑（打开时默认静音）
+  7. 推荐里插入直播间开关
 
 用法：
     python3 scripts/awe-sync-check.py            # 输出完整清单
     python3 scripts/awe-sync-check.py --quiet    # 只报缺失项（git 钩子用）
     python3 scripts/awe-sync-check.py --root DIR # 检查其它目录（测试用）
 
-退出码：0 = 6 项全部通过；1 = 有缺失。
+退出码：0 = 全部通过；1 = 有缺失。
 清单与手动补法：docs/AWE_SYNC_CHECKLIST.md
 """
 from __future__ import annotations
@@ -330,6 +331,66 @@ ITEMS = [
         "fix": "补回 AweMute.swift、AudioSession 的 options、AweApp 启动调用、设置页开关、WatchTools 静音按钮、"
                "PlayerPool 静音同步与 LivePlayer/DYLiveFLV 的 setMuted；key 保持 douyin_launch_muted_v1 / douyin_muted_v1 与主线一致。",
     },
+    {
+        "no": 7,
+        "title": "推荐里插入直播间开关",
+        "summary": "设置里有「推荐里插入直播间」开关（key douyin_feed_live_v1，与主线一致，默认开启）；打开推荐流混入直播卡，"
+                   "关闭则推荐只出短视频，关闭时立即移除当前条后面的直播并清候选池，打开时补直播卡到当前条后面。",
+        "checks": [
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/FeedLive.swift",
+                "label": "AweFeedLive 开关与主线同 key、默认开启",
+                "all": [
+                    "public enum AweFeedLive",
+                    'public static let key = "douyin_feed_live_v1"',
+                    "?? true",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/AweClient.swift",
+                "label": "推荐拉取按开关保留或过滤直播卡",
+                "all": [
+                    "let liveOn = AweFeedLive.isEnabled",
+                    "liveOn || $0.live == nil",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Bridge/DouyinBridge.swift",
+                "label": "tab/feed 保留 cell_room 直播卡解析",
+                "all": ["const mapLiveCard =", "a.cell_room"],
+            },
+            {
+                "file": "Awe/Profile/SettingsScreen.swift",
+                "label": "设置页有「推荐里插入直播间」开关并即时生效",
+                "all": [
+                    "@AppStorage(AweFeedLive.key) private var feedLive = true",
+                    'Toggle("推荐里插入直播间", isOn: $feedLive)',
+                    "router.recommended.applyLivePreference()",
+                ],
+            },
+            {
+                "file": "Awe/Feed/FeedModel.swift",
+                "label": "开关切换立即作用于列表与候选池",
+                "all": [
+                    "func applyLivePreference()",
+                    "mix?.removeLives()",
+                    "func insertLivesAhead()",
+                ],
+            },
+            {
+                "file": "Awe/Feed/PortraitMix.swift",
+                "label": "候选池支持清掉直播卡",
+                "all": [
+                    "func removeLives()",
+                    "pending.removeAll { $0.live != nil }",
+                ],
+            },
+        ],
+        "fix": "补回 FeedLive.swift（AweFeedLive，key douyin_feed_live_v1 默认 true）、AweClient.recommended 的 liveOn 过滤、"
+               "设置页「推荐里插入直播间」Toggle 与 onChange、FeedModel.applyLivePreference / insertLivesAhead、PortraitMixQueue.removeLives，"
+               "并确认 DouyinBridge tabFeedJS 里的 mapLiveCard（cell_room 解析）没被上游删掉。参考 AWE_MUST_HAVE.md 第 7 项。",
+    },
+
 ]
 
 
@@ -392,7 +453,7 @@ def print_report(results: list[dict], root: Path, quiet: bool) -> int:
         print(f"  完整清单：{REPORT}；补齐后重跑：python3 scripts/awe-sync-check.py")
         return 1
 
-    print("Awe 上游同步必补功能检查（6 项）")
+    print(f"Awe 上游同步必补功能检查（{len(ITEMS)} 项）")
     print(f"仓库：{root}")
     print("─" * 66)
     for r in results:
@@ -414,12 +475,12 @@ def print_report(results: list[dict], root: Path, quiet: bool) -> int:
         print(f"结果：{passed}/{total} 项全部通过 ✅  可以继续构建/发布。")
         return 0
     print(f"结果：{passed}/{total} 项通过，{total - passed} 项缺失 ❌")
-    print(f"请按 {REPORT} 逐项补回后，再运行 python3 scripts/awe-sync-check.py（需 6/6 通过）。")
+    print(f"请按 {REPORT} 逐项补回后，再运行 python3 scripts/awe-sync-check.py（需 {total}/{total} 通过）。")
     return 1
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="检查 Awe 同步上游后 6 项必补功能是否还在")
+    ap = argparse.ArgumentParser(description="检查 Awe 同步上游后必补功能是否还在")
     ap.add_argument("--quiet", action="store_true", help="只输出缺失项（git 钩子用）")
     ap.add_argument("--root", default=str(HERE), help="要检查的仓库目录（默认当前仓库）")
     args = ap.parse_args()

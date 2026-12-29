@@ -150,11 +150,12 @@ public final class AweClient {
     // MARK: 信息流
 
     /// 推荐：统一走网页签名版首页「推荐」竖屏流（/aweme/v1/web/tab/feed/），与主线一致；
-    /// 竖横比例由设置的「竖屏视频比例」三档控制，不再走匿名 App 接口。广告直接去掉
+    /// 竖横比例由设置的「竖屏视频比例」三档控制，不再走匿名 App 接口。广告直接去掉；直播间按「推荐里插入直播间」开关保留或去掉
     public func recommended() async throws -> [Post] {
         try await wrap {
+            let liveOn = AweFeedLive.isEnabled
             for _ in 0..<3 {
-                let items = try await self.bridge.fetchFeed().items.filter { $0.isAd != true }
+                let items = try await self.bridge.fetchFeed().items.filter { $0.isAd != true && (liveOn || $0.live == nil) }
                 if !items.isEmpty { return items.map(Post.init) }
             }
             return []

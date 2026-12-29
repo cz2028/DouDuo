@@ -52,6 +52,11 @@ final class PortraitMixQueue {
         return take(max(upcoming.count, 6))
     }
 
+    /// 关掉「推荐里插入直播间」时清掉池里留着的直播卡
+    func removeLives() {
+        pending.removeAll { $0.live != nil }
+    }
+
     private func trim() {
         while pending.count > Self.poolCap { pending.removeFirst() }
     }

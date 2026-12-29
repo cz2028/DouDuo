@@ -1,5 +1,5 @@
 #!/bin/sh
-# 合并/变基/切分支后自动检查 Awe 的 6 项必补功能。
+# 合并/变基/切分支后自动检查 Awe 的 必补功能。
 [ "$AWE_SYNC_CHECK_SKIP" = "1" ] && exit 0
 cd "$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 [ -f scripts/awe-sync-check.py ] || exit 0
