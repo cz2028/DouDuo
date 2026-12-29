@@ -35,7 +35,7 @@ struct SettingsScreen: View {
                 } footer: {
                     Text("竖屏时按所选比例均匀穿插竖屏与横屏视频；「抖音推荐顺序」按推荐原顺序播放。")
                 }
-                Section("播放倍速") {
+                Section {
                     HStack {
                         Text("自定义档位")
                         Spacer(minLength: 8)
@@ -47,6 +47,8 @@ struct SettingsScreen: View {
                     }
                     Button("保存自定义倍速", action: saveRate)
                         .disabled(rateInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } header: {
+                    Text("播放倍速")
                 } footer: {
                     Text("倍速按钮按自定义档位循环，用减号 - 分隔（0.1~4.0）；长按播放画面弹出默认 8 档倍速菜单，最后点的优先。")
                 }
