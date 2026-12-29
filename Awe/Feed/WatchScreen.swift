@@ -76,6 +76,8 @@ struct WatchScreen: View {
             let docks = fold == nil && isWide && showsPanel
             // 视频页顶部的频道栏：竖屏、没系统侧栏（Duo 外屏不显示，展开/直板机才有）、没折、主流、非沉浸状态
             let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes
+            // 顶部栏默认收起：点右下角工具按钮展开工具条时才出来，和右边那排按钮同步显隐
+            let showsTopBar = showsChannels && (showsTools || isToolsUp) && scrub == nil
             let below = fold.map { $0.isTabletop ? full - $0.first.maxY : 0 } ?? (isWide ? 0 : sheetHeight)
             ZStack {
               ZStack {
@@ -98,7 +100,7 @@ struct WatchScreen: View {
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
                               onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } },
                               onExitClean: { withAnimation(Self.shrink) { isClean = false; isZoomed = false } },
-                              topGap: showsChannels ? 50 : 0)
+                              topGap: showsTopBar ? 50 : 0)
                 }
                 if !model.posts.isEmpty {
                     HeartLayer(hearts: hearts)
@@ -213,6 +215,10 @@ struct WatchScreen: View {
                   .padding(.horizontal, 14)
                   .padding(.top, safe.top + 2)
                   .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                  // 顶部栏跟右侧工具条一起显隐：没展开工具条时透明且不接收触摸
+                  .opacity(showsTopBar ? 1 : 0)
+                  .allowsHitTesting(showsTopBar)
+                  .animation(.smooth(duration: 0.22), value: showsTopBar)
               } else if isMain, !theater {
                   StreamFlash(stream: router.stream, isSwiping: isSwiping)
                       .position(x: (width - safe.trailing + safe.leading) / 2, y: press.barY)

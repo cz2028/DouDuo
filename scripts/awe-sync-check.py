@@ -209,18 +209,22 @@ ITEMS = [
     {
         "no": 5,
         "title": "按钮栏的隐藏逻辑",
-        "summary": "评论面板打开、写弹幕、拖进度、清屏、横屏全屏时右下角按钮隐藏且不接收触摸；文字/频道栏/底部玻璃条按条件隐藏或淡出；"
-                   "主流消息和下载在工具条里，右下角只留工具按钮。",
+        "summary": "评论面板打开、写弹幕、拖进度、清屏、横屏全屏时右下角按钮隐藏且不接收触摸；顶部频道栏/全屏/搜索默认隐藏、与右侧工具条同步显隐"
+                   "（点工具按钮展开工具条才显示）；文字/底部玻璃条按条件隐藏或淡出；主流消息和下载在工具条里，右下角只留工具按钮。",
         "checks": [
             {
                 "file": "Awe/Feed/WatchScreen.swift",
-                "label": "按钮显示条件、文字/频道栏隐藏、底部胶囊淡出",
+                "label": "按钮显示条件、顶部栏随工具条显隐、文字/频道栏隐藏、底部胶囊淡出",
                 "all": [
                     "isShown: sheetHeight <= 40 && !writes && scrub == nil",
                     ".opacity(sheetHeight > 40 || isSwiping ? 0 : 1)",
                     "let hidesText = isClean ||",
                     "docks || scrub != nil || writes || post.live != nil",
                     "let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes",
+                    "let showsTopBar = showsChannels && (showsTools || isToolsUp) && scrub == nil",
+                    ".opacity(showsTopBar ? 1 : 0)",
+                    ".allowsHitTesting(showsTopBar)",
+                    "topGap: showsTopBar ? 50 : 0",
                 ],
             },
             {
@@ -255,7 +259,7 @@ ITEMS = [
                 "all": ["var badge = 0", "if item.badge > 0"],
             },
         ],
-        "fix": "补回 WatchScreen 的 isShown 条件、hidesText / showsChannels / 底部 .opacity 淡出逻辑，CornerButtons 的 isShown 与 press.corner 置空，"
+        "fix": "补回 WatchScreen 的 isShown 条件、showsTopBar 顶部栏与工具条同步显隐、hidesText / showsChannels / 底部 .opacity 淡出逻辑，CornerButtons 的 isShown 与 press.corner 置空，"
                "以及 WatchTools 的消息/下载入口和 ToolStrip 的 badge 支持。参考 AWE_MUST_HAVE.md 第 5 项。",
     },
     {
