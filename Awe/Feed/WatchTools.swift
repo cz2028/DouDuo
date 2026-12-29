@@ -15,6 +15,7 @@ struct WatchTools: View {
     let onShow: (Bool) -> Void
     @Environment(AweClient.self) private var client
     @Environment(Router.self) private var router
+    @AppStorage(AweMute.mutedKey) private var muted = false
 
     var body: some View { ToolStrip(items: items, press: press, namesOnRight: namesOnRight, room: room, opensUp: opensUp, isOpen: $isOpen, onShow: onShow) }
 
@@ -25,8 +26,13 @@ struct WatchTools: View {
         let me = ToolItem(title: "我", symbol: "person", action: .run { router.open(.me) })
         // 数据流没有下拉刷新，换一批放这里
         let refresh = ToolItem(title: "刷新", symbol: "arrow.clockwise", action: .run { Task { await model.reload() } })
+        let mute = ToolItem(title: muted ? "取消静音" : "静音", symbol: muted ? "speaker.slash.fill" : "speaker.wave.2", action: .run {
+            let next = !AweMute.isMuted
+            AweMute.setMuted(next)
+            router.say(next ? "已静音" : "已取消静音")
+        })
         let head = isMain ? [refresh, home, me, search] : [search]
-        guard let post = model.current, post.live == nil else { return head + [settings] }
+        guard let post = model.current, post.live == nil else { return head + [mute, settings] }
 
         let tools = PostTools(post: post, model: model, client: client, router: router)
         if post.isGallery {
@@ -39,6 +45,7 @@ struct WatchTools: View {
             ToolItem(title: "听抖音", symbol: "headphones", action: .run {
                 isMain ? router.listen(router.stream) : router.listen(model)
             }),
+            mute,
             settings,
         ]
     }

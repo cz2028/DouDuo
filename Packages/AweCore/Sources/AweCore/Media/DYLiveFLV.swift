@@ -71,6 +71,11 @@ final class DYLiveFLV: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
+    /// 静音开关
+    func setMuted(_ on: Bool) {
+        queue.async { [self] in audio.isMuted = on }
+    }
+
     func close() {
         queue.async { [self] in
             closed = true

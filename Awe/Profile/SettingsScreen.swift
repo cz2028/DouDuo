@@ -12,6 +12,7 @@ struct SettingsScreen: View {
     @State private var cache: Int?
     @AppStorage(Appearance.key) private var appearance = 0
     @AppStorage("play.autonext") private var autoNext = false
+    @AppStorage(AweMute.launchKey) private var launchMuted = false
 
     var body: some View {
         Form {
@@ -21,6 +22,11 @@ struct SettingsScreen: View {
                     NavigationLink("频道") { StreamSettings().page(.grouped) }
                     Toggle("自动连播", isOn: $autoNext).tint(.green)
                     Toggle("隐藏消息未读角标", isOn: Bindable(router).hidesBadge).tint(.green)
+                }
+                Section {
+                    Toggle("打开时默认静音", isOn: $launchMuted).tint(.green)
+                } footer: {
+                    Text("每次打开 App 时默认静音播放，不打断正在播放的音乐；按音量键可解除静音。")
                 }
                 Section {
                     Picker("竖屏视频比例", selection: $portraitMix) {

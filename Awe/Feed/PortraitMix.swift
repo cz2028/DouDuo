@@ -18,10 +18,10 @@ final class PortraitMixQueue {
     private var ratio: Double? { AwePortraitMix.current.targetRatio }
 
     /// 新拉到的作品先入池，再按当前比例取最多 limit 条
-    func enqueue(_ incoming: [Post], limit: Int = 10) -> [Post] {
+    func enqueue(_ incoming: [Post], limit: Int = 10, relaxed: Bool = false) -> [Post] {
         pending.append(contentsOf: incoming)
         trim()
-        return take(limit)
+        return take(limit, relaxed: relaxed)
     }
 
     /// 从候选池取最多 n 条；relaxed = 比例凑不齐时照原顺序放，别让列表断粮

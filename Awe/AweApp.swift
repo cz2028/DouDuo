@@ -8,7 +8,10 @@ struct AweApp: App {
     @State private var client = AweClient.shared
     @State private var router = Router()
 
-    init() { AweClient.logLaunch("init") }
+    init() {
+        AweClient.logLaunch("init")
+        AweMute.apply()
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -91,16 +91,28 @@ final class FeedModel: Hashable {
         let mix = PortraitMixQueue()
         let m = FeedModel(posts: Resume.load()) { _ in
             // 接口会把看过的又给回来，去掉；整批都看过就再要一批
+            var out: [Post] = []
             var last: [Post] = []
-            for _ in 0..<4 {
-                last = try await client.recommended()
-                let fresh = last.filter { !Seen.contains($0) }
-                #if DEBUG
-                print("DDREC \(last.count) 条，没看过 \(fresh.count)：" + last.map { "\($0.id.suffix(6))/\(Int($0.duration))s" }.joined(separator: " "))
-                #endif
-                if !fresh.isEmpty { return (mix.enqueue(fresh), "more") }
+            for _ in 0..<8 {
+                let raw = try await client.recommended()
+                if raw.isEmpty { continue }
+                last = raw
+                let fresh = raw.filter { !Seen.contains($0) }
+                guard !fresh.isEmpty else { continue }
+                let need = 10 - out.count
+                guard need > 0 else { break }
+                out += mix.enqueue(fresh, limit: need)
+                if out.count >= 10 { break }
             }
-            return (mix.enqueue(last), "more")
+            // 连拉几页都凑不齐比例时放宽，别让列表断粮；池里剩下的也照原顺序补出来
+            if out.count < 10 {
+                out += mix.take(10 - out.count, relaxed: true)
+            }
+            // 连续几页全看过：至少给出一批，避免停在这一条再也滑不动
+            if out.isEmpty, !last.isEmpty {
+                out = mix.enqueue(last, limit: 10, relaxed: true)
+            }
+            return (out, "more")
         }
         m.mix = mix
         m.resumes = true
@@ -177,22 +189,28 @@ final class FeedModel: Hashable {
         loading = true
         defer { loading = false }
         let mine = epoch
+        func append(_ incoming: [Post]) -> Bool {
+            var seen = Set(posts.map(\.id))
+            let added = incoming.filter { seen.insert($0.id).inserted }
+            guard !added.isEmpty else { return false }
+            posts += added
+            onChange?(false)
+            return true
+        }
         // 候选池里还有按竖屏比例留着的作品，先放出来，不必等网络
         if let mix, mine == epoch {
-            let cached = mix.take(10, relaxed: true)
-            if !cached.isEmpty {
-                var seen = Set(posts.map(\.id))
-                posts += cached.filter { seen.insert($0.id).inserted }
-                onChange?(false)
-                return
-            }
+            let cached = mix.take(10)
+            if append(cached) { return }
         }
-        guard let r = try? await fetch(cursor), mine == epoch else { return }
-        var seen = Set(posts.map(\.id))
-        posts += r.0.filter { seen.insert($0.id).inserted }
-        hasMore = r.1 != nil && !r.0.isEmpty
+        guard let r = try? await fetch(cursor), mine == epoch else {
+            // 网络失败但候选池里还有：放宽比例先垫上，别卡住
+            if let mix, mine == epoch, append(mix.take(10, relaxed: true)) { return }
+            return
+        }
+        // 推荐接口没有游标，只要还能返回就继续；空批/重复批不要永久关掉加载
+        hasMore = r.1 != nil
+        _ = append(r.0)
         cursor = r.1
-        onChange?(false)
     }
 
     /// 设置里改了竖屏比例：当前条之后的重新排，当前这条不动

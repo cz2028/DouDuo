@@ -146,10 +146,27 @@ public final class PlayerPool {
     }
 
     public init() {
+        AweMute.apply()
         for s in slots { configure(s.player) }
+        mutedApplied = AweMute.isMuted
+        live.setMuted(mutedApplied)
+        // 设置里开关静音 / 按音量键解除静音：所有播放器跟着切
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.applyMute() }
+        }
         #if DEBUG
         SoundTrack.log = { DYLiveModel.log("DDSOUND " + $0) }
         #endif
+    }
+
+    @ObservationIgnored private var mutedApplied = false
+
+    private func applyMute() {
+        let muted = AweMute.isMuted
+        guard muted != mutedApplied else { return }
+        mutedApplied = muted
+        for s in slots { s.player.isMuted = muted }
+        live.setMuted(muted)
     }
 
     deinit {
@@ -163,6 +180,7 @@ public final class PlayerPool {
         // 声音在播放器里自己出，投屏只给画面会没声音
         p.allowsExternalPlayback = false
         p.preventsDisplaySleepDuringVideoPlayback = !listens
+        p.isMuted = AweMute.isMuted
     }
 
     // MARK: 选片
@@ -718,7 +736,7 @@ public final class PlayerPool {
         if let (p, t) = ticker { p.removeTimeObserver(t); ticker = nil }
         if let o = s.endObserver { NotificationCenter.default.removeObserver(o); s.endObserver = nil }
         silence(s)
-        next.isMuted = false
+        next.isMuted = AweMute.isMuted
         s.player = next
         s.sound = sound
         if let item = next.currentItem { install(item, in: s) }

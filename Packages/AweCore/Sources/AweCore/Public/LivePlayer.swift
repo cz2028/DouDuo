@@ -29,10 +29,14 @@ public final class LivePlayer {
             try Task.checkCancellation()
             guard !r.streams.isEmpty else { throw AweError.failed("直播已结束") }
             AudioSession.activate()
+            engine.setMuted(AweMute.isMuted)
             engine.open(r.streams)
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription; isWaiting = false }
     }
+
+    /// 全局静音（「打开时默认静音」或工具条静音）跟着切
+    public func setMuted(_ on: Bool) { engine.setMuted(on) }
 
     /// 暂时停住，恢复时直接跳到最新的画面
     public func setSuspended(_ on: Bool) { engine.hold(on) }
