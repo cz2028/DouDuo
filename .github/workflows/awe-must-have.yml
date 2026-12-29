@@ -1,0 +1,29 @@
+name: awe-must-have
+
+on:
+  push:
+    branches: [awe-based]
+    paths:
+      - "Awe/**"
+      - "Packages/**"
+      - "scripts/awe-sync-check.py"
+      - ".github/workflows/awe-must-have.yml"
+  pull_request:
+    branches: [awe-based]
+    paths:
+      - "Awe/**"
+      - "Packages/**"
+      - "scripts/awe-sync-check.py"
+      - ".github/workflows/awe-must-have.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 检查 6 项必补功能
+        run: python3 scripts/awe-sync-check.py

@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Awe 上游同步必补功能检查。
+
+同步 huami1314/Awe 上游源码后，检查 6 项定制功能是否还在：
+  1. 双击打开评论区
+  2. 现在的彩虹进度条（底部玻璃胶囊外圈）
+  3. 现在的倍速逻辑
+  4. 视频竖屏比例三档
+  5. 按钮栏的隐藏逻辑
+  6. 静音逻辑（打开时默认静音）
+
+用法：
+    python3 scripts/awe-sync-check.py            # 输出完整清单
+    python3 scripts/awe-sync-check.py --quiet    # 只报缺失项（git 钩子用）
+    python3 scripts/awe-sync-check.py --root DIR # 检查其它目录（测试用）
+
+退出码：0 = 6 项全部通过；1 = 有缺失。
+清单与手动补法：docs/AWE_SYNC_CHECKLIST.md
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+# 兼容 Windows 控制台 / 重定向时输出中文
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+HERE = Path(__file__).resolve().parent.parent
+REPORT = "docs/AWE_SYNC_CHECKLIST.md"
+_WS = re.compile(r"\s+")
+
+
+ITEMS = [
+    {
+        "no": 1,
+        "title": "双击打开评论区",
+        "summary": "双击画面打开评论面板，不再点赞；已打开面板时不重复触发；直播走 opened 进直播间。",
+        "checks": [
+            {
+                "file": "Awe/Feed/FeedPager.swift",
+                "label": "双击回调从 cell 透传到上层",
+                "all": ["var onDoubleTap", "cell.onDoubleTap"],
+            },
+            {
+                "file": "Awe/Feed/PostPanel.swift",
+                "label": "评论面板文件还在",
+                "all": [],
+            },
+            {
+                "file": "Awe/Feed/WatchScreen.swift",
+                "label": "双击接到 opened(post)（打开评论/直播间），带防重复判断",
+                "all": [
+                    "onDoubleTap: { post, _ in",
+                    "guard !self.showsPanel",
+                    "self.opened(post)",
+                ],
+            },
+        ],
+        "fix": "WatchScreen 的 FeedPager 闭包里保留 onDoubleTap → opened(post)，不要退回原版双击点赞；"
+               "FeedPager 保留 onDoubleTap 属性和 cell.onDoubleTap 透传；直播由 opened 里的 post.live 分支处理。",
+    },
+    {
+        "no": 2,
+        "title": "现在的彩虹进度条（底部玻璃胶囊外圈）",
+        "summary": "玻璃胶囊外框画彩虹进度：上下两股同时从左右中点出发、反向合拢，满进度首尾相连；去掉原版白色进度填充。",
+        "checks": [
+            {
+                "file": "Awe/Feed/RainbowStroke.swift",
+                "label": "彩虹外圈组件存在（SwiftUI 包装 + UIKit 绘制）",
+                "all": [
+                    "struct AweRainbowCapsule: View",
+                    "final class AweRainbowCapsuleView: UIView",
+                ],
+            },
+            {
+                "file": "Awe/Feed/RainbowStroke.swift",
+                "label": "闭合 capsule 路径、上下两股起点 0 / 0.5、进度各占 0.5v",
+                "all": [
+                    "static func capsulePath(",
+                    "for start in [CGFloat(0), CGFloat(0.5)]",
+                    "let end = s.startFraction + 0.5 * v",
+                    "isReduceMotionEnabled",
+                    "a.duration = 8",
+                ],
+            },
+            {
+                "file": "Awe/Feed/GlassBar.swift",
+                "label": "玻璃胶囊挂上外圈彩虹、支持拖动进度",
+                "all": [
+                    "AweRainbowCapsule(clock: model.pool.clock, scrub: scrub",
+                ],
+                "absent": ["BarFill"],
+            },
+        ],
+        "fix": "补回 Awe/Feed/RainbowStroke.swift（可对照主线 DouDuo/DYConceptChrome.swift 的 DYRainbowCapsuleView），"
+               "在 GlassBar 的 .overlay 里挂 AweRainbowCapsule(clock:scrub:active:)，并删掉原版白色进度填充 BarFill。",
+    },
+    {
+        "no": 3,
+        "title": "现在的倍速逻辑",
+        "summary": "长按画面弹默认 8 档菜单；倍速按钮按自定义档位循环（减号分隔，存 douyin_custom_rate_v1）；两者共用 pool.rate。",
+        "checks": [
+            {
+                "file": "Awe/Feed/PlaybackRates.swift",
+                "label": "档位解析、自定义 key 与默认 8 档菜单",
+                "all": [
+                    "enum AwePlaybackRates",
+                    'static let customKey = "douyin_custom_rate_v1"',
+                    "re:static let presets:\\s*\\[Double\\]\\s*=\\s*\\[\\s*0\\.1,\\s*0\\.5,\\s*0\\.75,\\s*1(?:\\.0)?,\\s*1\\.25,\\s*1\\.5,\\s*2(?:\\.0)?,\\s*3(?:\\.0)?\\s*\\]",
+                    "struct AweDefaultRateMenu: View",
+                    "static func parseList(",
+                    "static func next(",
+                ],
+            },
+            {
+                "file": "Awe/Feed/SpeedHold.swift",
+                "label": "长按画面改为弹倍速菜单（不再 2× 加速）",
+                "all": [
+                    "struct SpeedHold: UIGestureRecognizerRepresentable",
+                    "onMenu()",
+                ],
+            },
+            {
+                "file": "Awe/Feed/WatchScreen.swift",
+                "label": "WatchScreen 接上 SpeedHold 与默认倍速菜单",
+                "all": [
+                    "SpeedHold(pool: model.pool, onMenu: { showsRateMenu = true })",
+                    "AweDefaultRateMenu(current: model.pool.rate",
+                ],
+            },
+            {
+                "file": "Awe/Feed/GlassBar.swift",
+                "label": "倍速按钮按自定义档位循环",
+                "all": ["AwePlaybackRates.next(Double(model.pool.rate))"],
+            },
+            {
+                "file": "Awe/Profile/SettingsScreen.swift",
+                "label": "设置页可编辑并保存自定义倍速",
+                "all": [
+                    "AwePlaybackRates.save(rateInput, current: 1)",
+                    "保存自定义倍速",
+                ],
+            },
+        ],
+        "fix": "补回 Awe/Feed/PlaybackRates.swift（AwePlaybackRates + AweDefaultRateMenu）、SpeedHold.swift 的 onMenu 回调、"
+               "WatchScreen 的 showsRateMenu 菜单、GlassBar 的 cycleRate 和设置页的倍速输入分组；不要恢复原版长按 2× / 轮盘。",
+    },
+    {
+        "no": 4,
+        "title": "视频竖屏比例三档",
+        "summary": "设置可选 100% 竖屏 / 70% 竖屏 / 抖音推荐顺序；推荐流按比例穿插，比例凑不齐也放宽垫上，不能加载几条后滑不动。",
+        "checks": [
+            {
+                "file": "Awe/Feed/PlaybackRates.swift",
+                "label": "三档策略枚举与存储 key（douyin_portrait_mix_v1）",
+                "all": [
+                    "enum AwePortraitMix: Int, CaseIterable, Identifiable",
+                    "case allPortrait = 2",
+                    "case seventy = 1",
+                    "case recommended = 0",
+                    'static let storageKey = "douyin_portrait_mix_v1"',
+                    "100% 竖屏视频",
+                    "70% 竖屏视频",
+                    "抖音推荐顺序",
+                ],
+            },
+            {
+                "file": "Awe/Feed/PortraitMix.swift",
+                "label": "候选池按比例穿插，支持 relaxed 兜底与 remix",
+                "all": [
+                    "final class PortraitMixQueue",
+                    "func take(_ n: Int, relaxed: Bool = false)",
+                    "let idx = relaxed ? 0 : pending.firstIndex",
+                    "func remix(",
+                ],
+            },
+            {
+                "file": "Awe/Feed/FeedModel.swift",
+                "label": "推荐流接入候选池；loadMore 先用池里/放宽兜底，防断粮",
+                "all": [
+                    "let mix = PortraitMixQueue()",
+                    "func loadMore() async",
+                    "mix.take(10, relaxed: true)",
+                    "mix.enqueue(fresh, limit: need)",
+                    "func remixUpcoming()",
+                ],
+            },
+            {
+                "file": "Awe/Profile/SettingsScreen.swift",
+                "label": "设置页三档 Picker，切换后重排后面的作品",
+                "all": [
+                    'Picker("竖屏视频比例", selection: $portraitMix)',
+                    "AwePortraitMix.allCases",
+                    "AwePortraitMix.current =",
+                    "router.recommended.remixUpcoming()",
+                ],
+            },
+        ],
+        "fix": "补回 PlaybackRates.swift 里的 AwePortraitMix 三档（key 复用 douyin_portrait_mix_v1）、PortraitMix.swift 的候选池、"
+               "FeedModel 里的 mix / remixUpcoming 与 loadMore 的 relaxed: true 兜底（v1.2.1 修过滑几条就卡住），以及设置页三档 Picker。",
+    },
+    {
+        "no": 5,
+        "title": "按钮栏的隐藏逻辑",
+        "summary": "评论面板打开、写弹幕、拖进度、清屏、横屏全屏时右下角按钮隐藏且不接收触摸；文字/频道栏/底部玻璃条按条件隐藏或淡出；"
+                   "主流消息和下载在工具条里，右下角只留工具按钮。",
+        "checks": [
+            {
+                "file": "Awe/Feed/WatchScreen.swift",
+                "label": "按钮显示条件、文字/频道栏隐藏、底部胶囊淡出",
+                "all": [
+                    "isShown: sheetHeight <= 40 && !writes && scrub == nil",
+                    ".opacity(sheetHeight > 40 || isSwiping ? 0 : 1)",
+                    "let hidesText = isClean || docks || scrub != nil || writes || post.live != nil",
+                    "let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes && !theater",
+                ],
+            },
+            {
+                "file": "Awe/Feed/WatchScreen.swift",
+                "label": "主流右下角只留单颗工具按钮（消息已进工具条）",
+                "all": [
+                    "let corner = isMain ? CornerButtons.single : CornerButtons.size",
+                    'isMain ? nil : "返回"',
+                ],
+            },
+            {
+                "file": "Awe/Feed/CornerButtons.swift",
+                "label": "隐藏时不接收触摸、支持可选第二颗按钮",
+                "all": [
+                    "var isShown = true",
+                    "var title: String?",
+                    "press.corner = isShown ? frame : nil",
+                    ".opacity(isShown ? 1 : 0)",
+                ],
+            },
+            {
+                "file": "Awe/Feed/WatchTools.swift",
+                "label": "工具条含消息未读数和下载按钮",
+                "all": [
+                    'ToolItem(title: "消息", symbol: "bubble", badge: router.allUnread',
+                    'ToolItem(title: "下载", symbol: "square.and.arrow.down"',
+                ],
+            },
+            {
+                "file": "Awe/Shared/ToolStrip.swift",
+                "label": "工具条支持未读数字角标",
+                "all": ["var badge = 0", "if item.badge > 0"],
+            },
+        ],
+        "fix": "补回 WatchScreen 的 isShown 条件、hidesText / showsChannels / 底部 .opacity 淡出逻辑，CornerButtons 的 isShown 与 press.corner 置空，"
+               "以及 WatchTools 的消息/下载入口和 ToolStrip 的 badge 支持。参考 AWE_MUST_HAVE.md 第 5 项。",
+    },
+    {
+        "no": 6,
+        "title": "静音逻辑（打开时默认静音）",
+        "summary": "设置项「打开时默认静音」存 douyin_launch_muted_v1；启动即静音，音频会话 mixWithOthers 不打断别的 App 音乐；"
+                   "按音量键解除静音；工具条可切静音；点播/直播播放器同步。",
+        "checks": [
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Media/AweMute.swift",
+                "label": "AweMute 核心：启动静音、混音会话、音量键解除（含路由 0.6s 防误判）",
+                "all": [
+                    "public enum AweMute",
+                    "douyin_launch_muted_v1",
+                    "douyin_muted_v1",
+                    "mixWithOthers",
+                    "if d.bool(forKey: launchKey) { d.set(true, forKey: mutedKey) }",
+                    "private static func watchVolumeKeys()",
+                    "AVAudioSession.routeChangeNotification",
+                    "> 0.6 else { return }",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Media/AudioSession.swift",
+                "label": "音频会话按静音状态选择是否混音",
+                "all": ["AweMute.sessionOptions"],
+            },
+            {
+                "file": "Awe/AweApp.swift",
+                "label": "启动时应用默认静音",
+                "all": ["AweMute.apply()"],
+            },
+            {
+                "file": "Awe/Profile/SettingsScreen.swift",
+                "label": "设置页「打开时默认静音」开关",
+                "all": [
+                    "@AppStorage(AweMute.launchKey)",
+                    'Toggle("打开时默认静音"',
+                ],
+            },
+            {
+                "file": "Awe/Feed/WatchTools.swift",
+                "label": "工具条静音/取消静音按钮",
+                "all": ["AweMute.setMuted(next)", "AweMute.isMuted"],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/PlayerPool.swift",
+                "label": "点播播放器跟随静音状态切换",
+                "all": [
+                    "AweMute.apply()",
+                    "s.player.isMuted = muted",
+                    "p.isMuted = AweMute.isMuted",
+                    "UserDefaults.didChangeNotification",
+                    "live.setMuted(muted)",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/LivePlayer.swift",
+                "label": "直播开始前同步静音状态",
+                "all": ["engine.setMuted(AweMute.isMuted)"],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Media/DYLiveFLV.swift",
+                "label": "直播静音渲染开关",
+                "all": ["func setMuted(", "audio.isMuted = on"],
+            },
+        ],
+        "fix": "补回 AweMute.swift、AudioSession 的 options、AweApp 启动调用、设置页开关、WatchTools 静音按钮、"
+               "PlayerPool 静音同步与 LivePlayer/DYLiveFLV 的 setMuted；key 保持 douyin_launch_muted_v1 / douyin_muted_v1 与主线一致。",
+    },
+]
+
+
+def _norm(text: str) -> str:
+    return _WS.sub(" ", text)
+
+
+def _matched(text: str, pattern: str) -> bool:
+    if pattern.startswith("re:"):
+        return re.search(pattern[3:], text) is not None
+    return _norm(pattern) in text
+
+
+def _show(pattern: str) -> str:
+    return pattern[3:] if pattern.startswith("re:") else pattern
+
+
+def run_checks(root: Path) -> list[dict]:
+    results = []
+    for item in ITEMS:
+        checks = []
+        for check in item["checks"]:
+            path = root / check["file"]
+            problems = []
+            if not path.is_file():
+                problems.append("文件不存在")
+            else:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for pat in check.get("all", []):
+                    if not _matched(text, pat):
+                        problems.append(f"缺少：{_show(pat)}")
+                for pat in check.get("absent", []):
+                    if _matched(text, pat):
+                        problems.append(f"不应再出现：{_show(pat)}")
+            checks.append({"label": check["label"], "file": check["file"], "ok": not problems, "problems": problems})
+        results.append({"item": item, "ok": all(c["ok"] for c in checks), "checks": checks})
+    return results
+
+
+def print_report(results: list[dict], root: Path, quiet: bool) -> int:
+    passed = sum(1 for r in results if r["ok"])
+    total = len(results)
+    failed = [r for r in results if not r["ok"]]
+
+    if quiet:
+        if not failed:
+            print(f"[Awe 同步检查] {passed}/{total} 项必补功能通过 ✅")
+            return 0
+        print(f"[Awe 同步检查] {passed}/{total} 项通过，{total - passed} 项缺失 ❌")
+        for r in failed:
+            item = r["item"]
+            print(f"  ❌ 第 {item['no']} 项：{item['title']}")
+            for c in r["checks"]:
+                if c["ok"]:
+                    continue
+                print(f"       - {c['file']}（{c['label']}）")
+                for p in c["problems"]:
+                    print(f"           · {p}")
+            print(f"       补法：{item['fix']}")
+        print(f"  完整清单：{REPORT}；补齐后重跑：python3 scripts/awe-sync-check.py")
+        return 1
+
+    print("Awe 上游同步必补功能检查（6 项）")
+    print(f"仓库：{root}")
+    print("─" * 66)
+    for r in results:
+        item = r["item"]
+        mark = "✅" if r["ok"] else "❌"
+        print(f"[{item['no']}/{total}] {mark} {item['title']}")
+        if not r["ok"]:
+            print(f"     目标：{item['summary']}")
+        for c in r["checks"]:
+            cmark = "✅" if c["ok"] else "❌"
+            print(f"     {cmark} {c['label']}  ({c['file']})")
+            for p in c["problems"]:
+                print(f"          · {p}")
+        if not r["ok"]:
+            print(f"     ↳ 补法：{item['fix']}")
+        print()
+    print("─" * 66)
+    if not failed:
+        print(f"结果：{passed}/{total} 项全部通过 ✅  可以继续构建/发布。")
+        return 0
+    print(f"结果：{passed}/{total} 项通过，{total - passed} 项缺失 ❌")
+    print(f"请按 {REPORT} 逐项补回后，再运行 python3 scripts/awe-sync-check.py（需 6/6 通过）。")
+    return 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="检查 Awe 同步上游后 6 项必补功能是否还在")
+    ap.add_argument("--quiet", action="store_true", help="只输出缺失项（git 钩子用）")
+    ap.add_argument("--root", default=str(HERE), help="要检查的仓库目录（默认当前仓库）")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+    return print_report(run_checks(root), root, args.quiet)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
