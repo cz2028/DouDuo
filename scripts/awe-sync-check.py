@@ -218,8 +218,9 @@ ITEMS = [
                 "all": [
                     "isShown: sheetHeight <= 40 && !writes && scrub == nil",
                     ".opacity(sheetHeight > 40 || isSwiping ? 0 : 1)",
-                    "let hidesText = isClean || docks || scrub != nil || writes || post.live != nil",
-                    "let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes && !theater",
+                    "let hidesText = isClean ||",
+                    "docks || scrub != nil || writes || post.live != nil",
+                    "let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes",
                 ],
             },
             {

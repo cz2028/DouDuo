@@ -220,6 +220,8 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
         // 转屏、折叠、分屏：换尺寸后仍停在原来那一条
         laidOut = view.bounds.size
         let keep = model.index
+        // 转的时候上下两条会滑进来，正看着的压在它们上面
+        eachCell { $0.layer.zPosition = $0.post?.id == model.current?.id ? 1 : 0 }
         collection.frame = view.bounds
         layout.itemSize = laidOut
         layout.invalidateLayout()

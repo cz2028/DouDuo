@@ -115,16 +115,17 @@ final class FeedCell: UICollectionViewCell {
         card.frame = r
         let a = CGFloat(post?.aspect ?? 0.5625)
         func fill(_ s: CGSize) -> CGSize { a > s.width / max(s.height, 1) ? CGSize(width: s.height * a, height: s.height) : CGSize(width: s.width, height: s.width / a) }
-        // 画布一直是没有面板时的大小
+        // 画布一直是没有面板时的大小。正在转屏、折叠的动画里先不改它，只缩放，画面才会跟着一起变
         let full = fill(post.map { Self.mediaSize($0, in: bounds.size, strip: systemRight) } ?? bounds.size)
-        if canvas.bounds.size != full {
+        let isSameShape = canvas.bounds.height > 0 && abs(canvas.bounds.width / canvas.bounds.height - a) < 0.01
+        if canvas.bounds.size != full, !isSameShape || UIView.inheritedAnimationDuration == 0 {
             canvas.bounds.size = full
             cover.frame = canvas.bounds
             video.frame = canvas.bounds
             video.gravity = .resizeAspectFill
         }
         canvas.center = CGPoint(x: r.width / 2, y: r.height / 2)
-        let k = fill(r.size).width / max(full.width, 1)
+        let k = fill(r.size).width / max(canvas.bounds.width, 1)
         canvas.transform = CGAffineTransform(scaleX: k, y: k)
         // 横屏视频竖着看，画面上面空着一块：弹幕一半飞在空处，一半飞在画面上
         let top = safe.top + 4, spans = r.minY - top > 40 && r.width > r.height

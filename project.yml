@@ -44,8 +44,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huami.awe
         PRODUCT_NAME: Awe
-        MARKETING_VERSION: "1.2.2"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.2.3"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         DEVELOPMENT_TEAM: ""

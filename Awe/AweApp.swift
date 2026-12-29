@@ -26,12 +26,21 @@ struct AweApp: App {
 }
 
 #if DEBUG
-/// 没有对应机型的模拟器时，用 AWE_FRAME=393x852 在大屏上框出那个尺寸来看布局
-private struct DebugFrame: ViewModifier {
-    func body(content: Content) -> some View {
+/// 没有对应机型的模拟器时，用 AWE_FRAME=393x852 在展开的 Duo 上框出那个尺寸，当直板机看。转屏时跟着横过来
+struct DebugFrame: ViewModifier {
+    static let size: CGSize? = {
         let p = (ProcessInfo.processInfo.environment["AWE_FRAME"] ?? "").split(separator: "x").compactMap { Double($0) }
-        if p.count == 2 {
-            content.safeAreaPadding(.init(top: 59, leading: 0, bottom: 34, trailing: 0)).frame(width: p[0], height: p[1]).clipped()
+        return p.count == 2 ? CGSize(width: p[0], height: p[1]) : nil
+    }()
+
+    func body(content: Content) -> some View {
+        if let s = Self.size {
+            GeometryReader { geo in
+                let isWide = geo.size.width > geo.size.height
+                content.safeAreaPadding(isWide ? .init(top: 0, leading: 59, bottom: 21, trailing: 59) : .init(top: 59, leading: 0, bottom: 34, trailing: 0))
+                    .frame(width: isWide ? s.height : s.width, height: isWide ? s.width : s.height).clipped()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            }
         } else { content }
     }
 }

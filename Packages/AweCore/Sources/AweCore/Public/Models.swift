@@ -43,7 +43,9 @@ public struct Post: Identifiable, Hashable, Sendable {
     #if DEBUG
     /// 测试用：直接放一个本地视频文件
     public static func file(_ url: URL, duration: Double) -> Post {
-        Post(DYAweme(id: "file-\(url.lastPathComponent)", desc: "测试文件", width: 360, height: 640, duration: duration, play: url.absoluteString, cover: nil, images: [],
+        // 文件名以 wide 开头的当横屏视频
+        let isWide = url.lastPathComponent.hasPrefix("wide")
+        return Post(DYAweme(id: "file-\(url.lastPathComponent)", desc: "测试文件", width: isWide ? 1280 : 360, height: isWide ? 720 : 640, duration: duration, play: url.absoluteString, cover: nil, images: [],
                      author: .init(name: "测试", avatar: nil, secUid: nil), stats: .init(digg: 0, comment: 0, collect: 0, share: 0), music: "", isCollect: nil))
     }
     #endif
