@@ -14,6 +14,8 @@ struct ToolItem: Identifiable {
     var text: String?
     /// 角上点一颗小红点
     var hasNews = false
+    /// 角上显示未读数字（优先于小红点）
+    var badge = 0
     let action: Action
     var id: String { title }
 }
@@ -137,7 +139,14 @@ struct ToolStrip: View {
             if let text = item.text { Text(text).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 4) }
             else { Image(systemName: item.symbol).font(.system(size: 17, weight: .medium)) }
         }
-        .overlay(alignment: .topTrailing) { if item.hasNews { NewsDot().offset(x: 3, y: -4) } }
+        .overlay(alignment: .topTrailing) {
+            if item.badge > 0 {
+                Text(item.badge > 99 ? "99+" : "\(item.badge)").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(Color.brand, in: .capsule).fixedSize().offset(x: 9, y: -6)
+            } else if item.hasNews {
+                NewsDot().offset(x: 3, y: -4)
+            }
+        }
         .foregroundStyle(isTarget ? .black : .white)
         .frame(width: Self.width, height: cellHeight)
         .contentShape(.rect)

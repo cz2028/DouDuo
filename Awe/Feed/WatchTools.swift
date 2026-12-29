@@ -32,22 +32,26 @@ struct WatchTools: View {
             router.say(next ? "已静音" : "已取消静音")
         })
         let head = isMain ? [refresh, home, me, search] : [search]
-        guard let post = model.current, post.live == nil else { return head + [mute, settings] }
+        // 主流没有右下角的消息按钮了，挪进工具条；未读直接显示数字
+        let inbox = ToolItem(title: "消息", symbol: "bubble", badge: router.allUnread, action: .run { router.open(.messages) })
+        let tail = isMain ? [inbox, settings] : [settings]
+        guard let post = model.current, post.live == nil else { return head + [mute] + tail }
 
         let tools = PostTools(post: post, model: model, client: client, router: router)
+        let download = ToolItem(title: "下载", symbol: "square.and.arrow.down", action: .run(tools.save))
         if post.isGallery {
             return head + [
-                    ToolItem(title: "保存", symbol: "square.and.arrow.down", action: .run(tools.save)),
-                    ToolItem(title: "不感兴趣", symbol: "hand.thumbsdown", action: .run(tools.dislike)), settings]
+                    download,
+                    ToolItem(title: "不感兴趣", symbol: "hand.thumbsdown", action: .run(tools.dislike))] + tail
         }
         // 长按画面现在是默认倍速菜单，听抖音等入口放回工具条
         return head + [
+            download,
             ToolItem(title: "听抖音", symbol: "headphones", action: .run {
                 isMain ? router.listen(router.stream) : router.listen(model)
             }),
             mute,
-            settings,
-        ]
+        ] + tail
     }
 }
 

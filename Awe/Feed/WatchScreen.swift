@@ -110,7 +110,7 @@ struct WatchScreen: View {
                         }
                         if !hidesText, !post.words.isEmpty {
                             CaptionText(post: post, isOpen: readsAll, hit: $captionHit).id(post.id).padding(.horizontal, 6)
-                                .padding(.trailing, !hasStrip && (width - 460) / 2 <= CornerButtons.size.width + 24 ? CornerButtons.size.width + 4 : 0).transition(.opacity)
+                                .padding(.trailing, !hasStrip && (width - 460) / 2 <= CornerButtons.width + 24 ? CornerButtons.width + 4 : 0).transition(.opacity)
                         }
                         if post.isGallery, !docks, !isClean { PageBar(clock: model.pool.clock).padding(.horizontal, 16).allowsHitTesting(false) }
                         if writes {
@@ -208,11 +208,13 @@ struct WatchScreen: View {
               }
               if !hasStrip, !isClean, !theater {
                   // 胶囊旁边放得下就和它齐平，放不下就在它上面；桌面那样立着时在上半屏的画面角上
-                  let isBeside = (width - 460) / 2 > CornerButtons.size.width + 24
+                  let isBeside = (width - 460) / 2 > CornerButtons.width + 24
                   let bottom = fold.map { $0.first.maxY - 20 } ?? full - Self.barBottom(safe) - (isBeside ? 0 : 54 + 12)
-                  CornerButtons(press: press, isOpen: isToolsUp, title: isMain ? "消息" : "返回", symbol: isMain ? "bubble" : "chevron.backward",
-                                badge: isMain ? router.allUnread : 0, isShown: sheetHeight <= 40 && !writes && scrub == nil) { isMain ? router.open(.messages) : router.back() }
-                      .position(x: width - (isBeside ? 20 : 12) - CornerButtons.size.width / 2, y: bottom - CornerButtons.size.height / 2)
+                  // 主流「消息」挪进了工具条，右下角只剩工具按钮；其他地方仍是工具 + 返回
+                  let corner = isMain ? CornerButtons.single : CornerButtons.size
+                  CornerButtons(press: press, isOpen: isToolsUp, title: isMain ? nil : "返回", symbol: isMain ? nil : "chevron.backward",
+                                isShown: sheetHeight <= 40 && !writes && scrub == nil) { router.back() }
+                      .position(x: width - (isBeside ? 20 : 12) - CornerButtons.width / 2, y: bottom - corner.height / 2)
               }
               WatchTools(model: model, isMain: isMain, press: press, namesOnRight: press.center.x < width / 2,
                          room: hasStrip ? full - press.center.y - (isWide ? 0 : Self.barBottom(safe) + 54 - 10) : press.center.y, opensUp: !hasStrip, isOpen: $showsTools) { up in
