@@ -150,15 +150,30 @@ public final class AweClient {
     // MARK: 信息流
 
     /// 推荐：统一走网页签名版首页「推荐」竖屏流（/aweme/v1/web/tab/feed/），与主线一致；
-    /// 竖横比例由设置的「竖屏视频比例」三档控制，不再走匿名 App 接口。广告直接去掉；直播间按「推荐里插入直播间」开关保留或去掉
+    /// 竖横比例由设置的「竖屏视频比例」三档控制，不再走匿名 App 接口。广告直接去掉；直播间按「推荐里插入直播间」开关保留或去掉；
+    /// 设了「推荐视频时效」时按发布时间多拉几批凑够，全过期就退回最新的一批避免断粮
     public func recommended() async throws -> [Post] {
         try await wrap {
             let liveOn = AweFeedLive.isEnabled
-            for _ in 0..<3 {
+            var out: [Post] = []
+            var seen = Set<String>()
+            var bestBatch: [Post] = []
+            var bestNewest = Date.distantPast
+            let maxBatches = AweFeedFreshness.maxAge == nil ? 3 : 8
+            for _ in 0..<maxBatches {
                 let items = try await self.bridge.fetchFeed().items.filter { $0.isAd != true && (liveOn || $0.live == nil) }
-                if !items.isEmpty { return items.map(Post.init) }
+                if items.isEmpty { continue }
+                let posts = items.map(Post.init)
+                let newest = posts.compactMap(\.published).max() ?? .distantPast
+                if newest >= bestNewest {
+                    bestNewest = newest
+                    bestBatch = posts
+                }
+                for p in posts where AweFeedFreshness.isFresh(p) && seen.insert(p.id).inserted { out.append(p) }
+                if out.count >= 10 { break }
             }
-            return []
+            if !out.isEmpty { return out }
+            return bestBatch.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         }
     }
 

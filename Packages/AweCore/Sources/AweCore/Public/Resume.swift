@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// 看过的作品，推荐里不再出现。只存在本机，留最近两千条
+/// 看过的作品，推荐里不再出现。只存在本机，留最近五千条
 @MainActor
 public enum Seen {
     private static let file = URL.applicationSupportDirectory.appending(path: "seen.json")
-    private static let queue = DispatchQueue(label: "awe.seen", qos: .utility), limit = 2000
+    private static let queue = DispatchQueue(label: "awe.seen", qos: .utility)
+    private static let limit = 5000
     private static var order: [String] = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
     private static var ids = Set(order)
 

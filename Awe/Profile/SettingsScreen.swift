@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     @AppStorage("play.autonext") private var autoNext = false
     @AppStorage(AweMute.launchKey) private var launchMuted = false
     @AppStorage(AweFeedLive.key) private var feedLive = true
+    @AppStorage(AweFeedFreshness.key) private var feedDays = 0
 
     var body: some View {
         Form {
@@ -34,6 +35,16 @@ struct SettingsScreen: View {
                         .onChange(of: feedLive) { _, _ in router.recommended.applyLivePreference() }
                 } footer: {
                     Text("打开后推荐里会混入正在直播的房间，点进去可看直播间；关闭后推荐只刷短视频。")
+                }
+                Section {
+                    Picker("推荐视频时效", selection: $feedDays) {
+                        ForEach(AweFeedFreshness.options, id: \.self) { d in
+                            Text(d == 0 ? "不限" : "\(d) 天内").tag(d)
+                        }
+                    }
+                    .onChange(of: feedDays) { _, _ in router.recommended.applyFreshnessPreference() }
+                } footer: {
+                    Text("只看所选天数内发布的推荐视频；「不限」按抖音推荐原样播放。直播和拿不到发布时间的作品不受影响。")
                 }
                 Section {
                     Picker("竖屏视频比例", selection: $portraitMix) {

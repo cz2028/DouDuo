@@ -92,25 +92,35 @@ final class FeedModel: Hashable {
         let m = FeedModel(posts: Resume.load()) { _ in
             // 接口会把看过的又给回来，去掉；整批都看过就再要一批
             var out: [Post] = []
+            var backlog: [Post] = []
             var last: [Post] = []
             for _ in 0..<8 {
                 let raw = try await client.recommended()
                 if raw.isEmpty { continue }
                 last = raw
                 let fresh = raw.filter { !Seen.contains($0) }
-                guard !fresh.isEmpty else { continue }
+                guard !fresh.isEmpty else {
+                    backlog += raw.filter { Seen.contains($0) }
+                    continue
+                }
                 let need = 10 - out.count
                 guard need > 0 else { break }
-                out += mix.enqueue(fresh, limit: need)
+                let taken = mix.enqueue(fresh, limit: need)
+                out += taken
+                let chosen = Set(taken.map(\.id))
+                backlog += fresh.filter { !chosen.contains($0.id) }
                 if out.count >= 10 { break }
             }
             // 连拉几页都凑不齐比例时放宽，别让列表断粮；池里剩下的也照原顺序补出来
             if out.count < 10 {
                 out += mix.take(10 - out.count, relaxed: true)
             }
-            // 连续几页全看过：至少给出一批，避免停在这一条再也滑不动
-            if out.isEmpty, !last.isEmpty {
-                out = mix.enqueue(last, limit: 10, relaxed: true)
+            // 实在凑不齐：优先没看过、按发布时间从新到旧，最后才放看过的，尽量不重复
+            if out.count < 10 {
+                var seen = Set(out.map(\.id))
+                let need = 10 - out.count
+                let sorted = (backlog + last).sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+                out += sorted.filter { seen.insert($0.id).inserted }.prefix(need)
             }
             return (out, "more")
         }
@@ -230,6 +240,20 @@ final class FeedModel: Hashable {
         } else {
             Task { await insertLivesAhead() }
         }
+    }
+
+    /// 设置里改了「推荐视频时效」：当前条之后的过期作品拿掉并清候选池、补足新视频
+    func applyFreshnessPreference() {
+        guard mix != nil else { return }
+        mix?.removeStale()
+        let kept = Array(posts.prefix(index + 1))
+        var seen = Set(kept.map(\.id))
+        let rest = posts.dropFirst(index + 1).filter { AweFeedFreshness.isFresh($0) && seen.insert($0.id).inserted }
+        if rest.count != posts.count - index - 1 {
+            posts = kept + rest
+            onChange?(false)
+        }
+        if posts.count - index <= 6, hasMore { Task { await loadMore() } }
     }
 
     private func insertLivesAhead() async {

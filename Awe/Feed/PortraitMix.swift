@@ -57,6 +57,11 @@ final class PortraitMixQueue {
         pending.removeAll { $0.live != nil }
     }
 
+    /// 改了「推荐视频时效」时清掉池里过期作品
+    func removeStale() {
+        pending.removeAll { !AweFeedFreshness.isFresh($0) }
+    }
+
     private func trim() {
         while pending.count > Self.poolCap { pending.removeFirst() }
     }

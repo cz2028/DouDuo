@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Awe 上游同步必补功能检查。
 
-同步 huami1314/Awe 上游源码后，检查 7 项定制功能是否还在：
+同步 huami1314/Awe 上游源码后，检查 8 项定制功能是否还在：
   1. 双击打开评论区
   2. 现在的彩虹进度条（底部玻璃胶囊外圈）
   3. 现在的倍速逻辑
@@ -10,6 +10,7 @@
   5. 按钮栏的隐藏逻辑
   6. 静音逻辑（打开时默认静音）
   7. 推荐里插入直播间开关
+  8. 推荐视频时效与去重放宽
 
 用法：
     python3 scripts/awe-sync-check.py            # 输出完整清单
@@ -389,6 +390,69 @@ ITEMS = [
         "fix": "补回 FeedLive.swift（AweFeedLive，key douyin_feed_live_v1 默认 true）、AweClient.recommended 的 liveOn 过滤、"
                "设置页「推荐里插入直播间」Toggle 与 onChange、FeedModel.applyLivePreference / insertLivesAhead、PortraitMixQueue.removeLives，"
                "并确认 DouyinBridge tabFeedJS 里的 mapLiveCard（cell_room 解析）没被上游删掉。参考 AWE_MUST_HAVE.md 第 7 项。",
+    },
+
+    {
+        "no": 8,
+        "title": "推荐视频时效与去重放宽",
+        "summary": "设置里有「推荐视频时效」（不限 / 3 / 7 / 30 / 90 天，key douyin_feed_max_age_days_v1，默认不限）；"
+                   "选了天数后推荐只取该天数内发布的新视频，直播与无发布时间的作品不受影响；凑不齐时优先没看过、按发布时间从新到旧，"
+                   "最后才放看过的，Seen 保留最近 5000 条；切换时效立即移除当前条后面的过期作品并补足。",
+        "checks": [
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/FeedFreshness.swift",
+                "label": "AweFeedFreshness 时效选项、key 与判定",
+                "all": [
+                    "public enum AweFeedFreshness",
+                    'public static let key = "douyin_feed_max_age_days_v1"',
+                    "public static let options = [0, 3, 7, 30, 90]",
+                    "public static func isFresh(",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/AweClient.swift",
+                "label": "推荐拉取按时效多批凑数并兜底最新一批",
+                "all": [
+                    "AweFeedFreshness.maxAge == nil ? 3 : 8",
+                    "AweFeedFreshness.isFresh(p)",
+                    "bestBatch.sorted",
+                ],
+            },
+            {
+                "file": "Awe/Profile/SettingsScreen.swift",
+                "label": "设置页有时效选择并即时生效",
+                "all": [
+                    "@AppStorage(AweFeedFreshness.key) private var feedDays = 0",
+                    'Picker("推荐视频时效"',
+                    "router.recommended.applyFreshnessPreference()",
+                ],
+            },
+            {
+                "file": "Awe/Feed/FeedModel.swift",
+                "label": "放宽时优先未看过且按发布时间排序，切换时效即时清理",
+                "all": [
+                    "func applyFreshnessPreference()",
+                    "AweFeedFreshness.isFresh($0)",
+                    "backlog + last",
+                ],
+            },
+            {
+                "file": "Awe/Feed/PortraitMix.swift",
+                "label": "候选池支持清掉过期作品",
+                "all": [
+                    "func removeStale()",
+                    "pending.removeAll { !AweFeedFreshness.isFresh($0) }",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/Resume.swift",
+                "label": "Seen 上限提高到 5000 减少重复",
+                "all": ["private static let limit = 5000"],
+            },
+        ],
+        "fix": "补回 FeedFreshness.swift（AweFeedFreshness，key douyin_feed_max_age_days_v1，默认不限）、AweClient.recommended 的时效过滤与最新一批兜底、"
+               "设置页「推荐视频时效」Picker（含 onChange 调 applyFreshnessPreference）、FeedModel.applyFreshnessPreference 与 backlog 优先未看过/按发布时间排序、"
+               "PortraitMixQueue.removeStale，并把 Seen.limit 提到 5000；确认 DouyinBridge.mapA 仍解析 create_time → publishedAt。参考 AWE_MUST_HAVE.md 第 8 项。",
     },
 
 ]
