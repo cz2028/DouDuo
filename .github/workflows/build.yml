@@ -1,12 +1,10 @@
 name: build
 
+# Fork 省算力配置：日常 push/PR 不自动跑 45 分钟的 xcode-27 macOS 构建；
+# 只在打 awe-v* 标签或手动 Run workflow 时构建，避免再次触发 GitHub 的算力浪费禁用。
 on:
   push:
-    branches: [main, awe-based]
     tags: ["awe-v*"]
-    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "docs/**"]
-  pull_request:
-    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "docs/**"]
   workflow_dispatch:
     inputs:
       publish_release:
@@ -19,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  # 并行抢位时多条 run 不能互相取消，按 run_id 分组
-  group: build-${{ github.ref }}-${{ github.run_id }}
+  # tag 推送按 ref 去重；手动派发仍按 run_id 分组，保留 xcode-27 并行抢位能力
+  group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'tag' }}
   cancel-in-progress: false
 
 env:
