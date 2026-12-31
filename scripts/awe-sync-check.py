@@ -11,7 +11,7 @@
   6. 静音逻辑（打开时默认静音）
   7. 推荐里插入直播间开关
   8. 推荐视频时效与去重放宽
-  9. 首屏加载优化（游客预热 / 并行预拉 / 非主流延后 / 缓存放宽）
+  9. 首屏加载优化（游客预热 / 并行预拉 / 按频道加载 / 缓存放宽）
 
 用法：
     python3 scripts/awe-sync-check.py            # 输出完整清单
@@ -459,7 +459,7 @@ ITEMS = [
     {
         "no": 9,
         "title": "首屏加载优化",
-        "summary": "启动时后台预热游客 cookie（DYGuest.ensure）；推荐流并行预拉多批、首批够 4 条先出画面；非主流延后 2.5 秒加载避免抢网；"
+        "summary": "启动时后台预热游客 cookie（DYGuest.ensure）；推荐流并行预拉多批、首批够 4 条先出画面；推荐界面不预载其它频道，进入对应频道才加载；"
                    "后台任务延后 3 秒；本地缓存放宽到 24 小时 / 8 条，冷启动先显示缓存再后台刷新。",
         "checks": [
             {
@@ -486,10 +486,18 @@ ITEMS = [
             },
             {
                 "file": "Awe/Feed/WatchScreen.swift",
-                "label": "非主流延后加载避免抢网",
+                "label": "只有进入对应频道才拉数据",
                 "all": [
-                    "if s != router.stream",
-                    "try? await Task.sleep(for: .seconds(2.5))",
+                    ".task(id: router.stream == s)",
+                    "guard router.stream == s else { return }",
+                ],
+            },
+            {
+                "file": "Awe/Wall/WallScreen.swift",
+                "label": "卡片墙只在进入对应频道时加载",
+                "all": [
+                    ".task(id: isCurrent) { guard isCurrent else { return }; await model.loadIfNeeded() }",
+                    "guard old != nil, router.stream == .nearby else { return }",
                 ],
             },
             {
@@ -499,7 +507,7 @@ ITEMS = [
             },
         ],
         "fix": "补回 AweApp.init 的 AweClient.warmUpGuest() 与后台任务 3 秒延后、AweClient.warmUpGuest、FeedModel.recommended 的 withTaskGroup 并行预拉与首批够 4 条先出画面、"
-               "WatchScreen.pages 的非主流 2.5 秒延后、FeedModel.settled 缓存 8 条、PostStore.load 的 86400 秒有效期。参考 AWE_MUST_HAVE.md 第 9 项。",
+               "WatchScreen.pages 与 WallScreen 的按频道加载、FeedModel.settled 缓存 8 条、PostStore.load 的 86400 秒有效期。参考 AWE_MUST_HAVE.md 第 9 项。",
     },
 
 ]

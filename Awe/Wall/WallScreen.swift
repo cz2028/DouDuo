@@ -31,7 +31,7 @@ struct WallScreen: View {
         // 墙一直在栈底，真正露出来才算
         .onChange(of: router.path.isEmpty) { _, shown in if shown { client.warmUp() } }
         .onChange(of: Locator.shared.city) { old, _ in
-            guard old != nil else { return }
+            guard old != nil, router.stream == .nearby else { return }
             router.nearby.reset()
             Task { await router.nearby.reload() }
         }
@@ -55,10 +55,10 @@ struct WallScreen: View {
 
     @ViewBuilder private func page(_ s: Stream) -> some View {
         switch s {
-        case .recommended: Wall(model: router.recommended, zoom: zoom)
-        case .following: Wall(model: router.following, zoom: zoom)
+        case .recommended: Wall(model: router.recommended, zoom: zoom, isCurrent: router.stream == .recommended)
+        case .following: Wall(model: router.following, zoom: zoom, isCurrent: router.stream == .following)
         case .nearby:
-            Group { if Locator.shared.city == nil { CityMissing().frame(maxHeight: .infinity) } else { Wall(model: router.nearby, zoom: zoom) } }
+            Group { if Locator.shared.city == nil { CityMissing().frame(maxHeight: .infinity) } else { Wall(model: router.nearby, zoom: zoom, isCurrent: router.stream == .nearby) } }
                 // 划到这里才问位置
                 .task(id: router.stream) { if router.stream == .nearby { await Locator.shared.locateIfNeeded() } }
         case .live: LiveGrid(isFront: router.stream == .live && router.path.isEmpty)
@@ -95,6 +95,7 @@ private struct ResumePill: View {
 private struct Wall: View {
     let model: FeedModel
     let zoom: Namespace.ID
+    var isCurrent = true
     @Environment(Router.self) private var router
     @State private var position = ScrollPosition()
     @State private var shelf = Shelf()
@@ -112,7 +113,8 @@ private struct Wall: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .refreshable { await model.reload() }
         .overlay { FeedPlaceholder(model: model) }
-        .task { await model.loadIfNeeded() }
+        // 只有进入对应频道才拉数据
+        .task(id: isCurrent) { guard isCurrent else { return }; await model.loadIfNeeded() }
         // 看到哪条，墙就先滚到哪条，缩回来时才落得准
         .onChange(of: model.index) {
             shelf.arrange(model.posts)

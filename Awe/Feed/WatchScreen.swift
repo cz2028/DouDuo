@@ -350,11 +350,9 @@ struct WatchScreen: View {
                             if !m.posts.isEmpty { page(m, s == router.stream) } else if s != router.stream { ProgressView().controlSize(.large) }
                         }
                         .containerRelativeFrame([.horizontal, .vertical])
-                        // 主流立刻拉；其它频道延后 2.5 秒，别跟首屏抢网（滑过去时会由外层 task 立即触发）
-                        .task {
-                            if s != router.stream {
-                                try? await Task.sleep(for: .seconds(2.5))
-                            }
+                        // 只有进入对应频道才拉数据，推荐界面不预载其它频道
+                        .task(id: router.stream == s) {
+                            guard router.stream == s else { return }
                             if s != .nearby || Locator.shared.city != nil { await m.loadIfNeeded() }
                         }
                     }
