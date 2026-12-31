@@ -3,6 +3,8 @@ name: Build DouDuo unsigned IPA
 # 放到 fork 仓库的 .github/workflows/build-ipa.yml
 # 触发后约 10-20 分钟出包（VLCKit 下载约 627MB 占大头）
 
+# Fork 省算力配置：只保留手动 Run workflow，避免每次 push main 都跑 60 分钟
+# xcode-27 macOS runner（该 fork 曾因此被 GitHub 自动禁用 Actions）。
 on:
   workflow_dispatch:          # 手动点 Run workflow
     inputs:
@@ -12,8 +14,11 @@ on:
         required: false
         default: 'true'
         options: ['true', 'false']
-  push:
-    branches: [main]          # 或只在手动触发时构建，去掉这段
+
+concurrency:
+  # 手动派发保留按 run_id 分组，以便 xcode-27 排队时并行抢位
+  group: build-ipa-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: write             # 发布 Release 需要写权限
