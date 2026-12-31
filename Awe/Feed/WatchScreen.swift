@@ -52,8 +52,8 @@ struct WatchScreen: View {
 
     private static let sideWidth: CGFloat = 372
     private static let panelFraction: CGFloat = 0.62
-    /// 底下那一条离屏幕底边多远，让开系统的横杠。键盘出来时跟着上去
-    private static func barBottom(_ safe: EdgeInsets) -> CGFloat { safe.bottom > 60 ? safe.bottom + 8 : max(safe.bottom - 12, 12) }
+    /// 底下那一条离屏幕底边多远，贴近底部但不压系统横杠。键盘出来时跟着上去
+    private static func barBottom(_ safe: EdgeInsets) -> CGFloat { safe.bottom > 60 ? safe.bottom + 8 : max(safe.bottom - 22, 8) }
 
     var body: some View {
         GeometryReader { geo in

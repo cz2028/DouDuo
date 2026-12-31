@@ -123,7 +123,7 @@ private struct LivePage: View {
         let isRoomy = min(box.width, box.height) > 600, isUpright = box.height > box.width
         let left = isRoomy ? 12 : max(safe.leading, 12), top = isRoomy ? 14 : max(safe.top, 14)
         let right = isRoomy || isUpright ? 12 : max(safe.trailing, 12)
-        let foot = safe.bottom > 60 ? safe.bottom + 8 : max(safe.bottom - 12, 12)
+        let foot = safe.bottom > 60 ? safe.bottom + 8 : max(safe.bottom - 22, 8)
         let bar = CGRect(x: left, y: top, width: box.width - left - (isRoomy ? 12 : max(safe.trailing, 12)), height: 44)
         // 键盘出来后从底往上至少留这么高，不够就往画面上叠
         func talk(x: CGFloat, y: CGFloat, width: CGFloat) -> CGRect {
