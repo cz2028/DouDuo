@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Awe 上游同步必补功能检查。
 
-同步 huami1314/Awe 上游源码后，检查 8 项定制功能是否还在：
+同步 huami1314/Awe 上游源码后，检查 9 项定制功能是否还在：
   1. 双击打开评论区
   2. 现在的彩虹进度条（底部玻璃胶囊外圈）
   3. 现在的倍速逻辑
@@ -11,6 +11,7 @@
   6. 静音逻辑（打开时默认静音）
   7. 推荐里插入直播间开关
   8. 推荐视频时效与去重放宽
+  9. 首屏加载优化（游客预热 / 并行预拉 / 非主流延后 / 缓存放宽）
 
 用法：
     python3 scripts/awe-sync-check.py            # 输出完整清单
@@ -453,6 +454,52 @@ ITEMS = [
         "fix": "补回 FeedFreshness.swift（AweFeedFreshness，key douyin_feed_max_age_days_v1，默认不限）、AweClient.recommended 的时效过滤与最新一批兜底、"
                "设置页「推荐视频时效」Picker（含 onChange 调 applyFreshnessPreference）、FeedModel.applyFreshnessPreference 与 backlog 优先未看过/按发布时间排序、"
                "PortraitMixQueue.removeStale，并把 Seen.limit 提到 5000；确认 DouyinBridge.mapA 仍解析 create_time → publishedAt。参考 AWE_MUST_HAVE.md 第 8 项。",
+    },
+
+    {
+        "no": 9,
+        "title": "首屏加载优化",
+        "summary": "启动时后台预热游客 cookie（DYGuest.ensure）；推荐流并行预拉多批、首批够 4 条先出画面；非主流延后 2.5 秒加载避免抢网；"
+                   "后台任务延后 3 秒；本地缓存放宽到 24 小时 / 8 条，冷启动先显示缓存再后台刷新。",
+        "checks": [
+            {
+                "file": "Awe/AweApp.swift",
+                "label": "启动后台预热游客身份与后台任务延后",
+                "all": [
+                    "Task { @MainActor in AweClient.warmUpGuest() }",
+                    "try? await Task.sleep(for: .seconds(3))",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/AweClient.swift",
+                "label": "游客预热入口",
+                "all": ["public static func warmUpGuest()"],
+            },
+            {
+                "file": "Awe/Feed/FeedModel.swift",
+                "label": "推荐并行预拉与缓存 8 条",
+                "all": [
+                    "withTaskGroup(of: (Int, [Post]).self)",
+                    "if round > 0, out.count >= 4",
+                    ".prefix(8)",
+                ],
+            },
+            {
+                "file": "Awe/Feed/WatchScreen.swift",
+                "label": "非主流延后加载避免抢网",
+                "all": [
+                    "if s != router.stream",
+                    "try? await Task.sleep(for: .seconds(2.5))",
+                ],
+            },
+            {
+                "file": "Packages/AweCore/Sources/AweCore/Public/Resume.swift",
+                "label": "缓存有效期放宽到 24 小时",
+                "all": ["Date.now.timeIntervalSince(at) < 86400"],
+            },
+        ],
+        "fix": "补回 AweApp.init 的 AweClient.warmUpGuest() 与后台任务 3 秒延后、AweClient.warmUpGuest、FeedModel.recommended 的 withTaskGroup 并行预拉与首批够 4 条先出画面、"
+               "WatchScreen.pages 的非主流 2.5 秒延后、FeedModel.settled 缓存 8 条、PostStore.load 的 86400 秒有效期。参考 AWE_MUST_HAVE.md 第 9 项。",
     },
 
 ]

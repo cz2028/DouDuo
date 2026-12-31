@@ -90,25 +90,34 @@ final class FeedModel: Hashable {
         // 推荐没有游标，每次请求都是新的一批。按竖屏比例三档穿插（与主线一致）
         let mix = PortraitMixQueue()
         let m = FeedModel(posts: Resume.load()) { _ in
-            // 接口会把看过的又给回来，去掉；整批都看过就再要一批
+            // 接口会把看过的又给回来，去掉；并行预拉几批，别让首屏串行等 8 次网络往返
             var out: [Post] = []
             var backlog: [Post] = []
             var last: [Post] = []
-            for _ in 0..<8 {
-                let raw = try await client.recommended()
-                if raw.isEmpty { continue }
-                last = raw
-                let fresh = raw.filter { !Seen.contains($0) }
-                guard !fresh.isEmpty else {
-                    backlog += raw.filter { Seen.contains($0) }
-                    continue
+            let freshnessOn = AweFeedFreshness.maxAge != nil
+            for round in 0..<2 {
+                // 首批够 4 条就先把画面撑起来，剩下的交给翻页补齐
+                if round > 0, out.count >= 4 { break }
+                let n = round == 0 ? (freshnessOn ? 2 : 3) : 2
+                let batches = await withTaskGroup(of: (Int, [Post]).self) { g in
+                    for i in 0..<n { g.addTask { (i, (try? await client.recommended()) ?? []) } }
+                    var res: [(Int, [Post])] = []
+                    for await item in g { res.append(item) }
+                    return res.sorted { $0.0 < $1.0 }.flatMap(\.1)
                 }
-                let need = 10 - out.count
-                guard need > 0 else { break }
+                var uniq: [Post] = []
+                var ids = Set<String>()
+                for p in batches where ids.insert(p.id).inserted { uniq.append(p) }
+                if uniq.isEmpty { continue }
+                last = uniq
+                let fresh = uniq.filter { !Seen.contains($0) }
+                if fresh.isEmpty { backlog += uniq; continue }
+                let need = max(10 - out.count, 4)
                 let taken = mix.enqueue(fresh, limit: need)
                 out += taken
                 let chosen = Set(taken.map(\.id))
                 backlog += fresh.filter { !chosen.contains($0.id) }
+                backlog += uniq.filter { Seen.contains($0) }
                 if out.count >= 10 { break }
             }
             // 连拉几页都凑不齐比例时放宽，别让列表断粮；池里剩下的也照原顺序补出来
@@ -306,7 +315,7 @@ final class FeedModel: Hashable {
         guard current != nil else { return }
         pool.prepare(near: (near ?? [index + 1, index - 1]).filter(posts.indices.contains).map { posts[$0] })
         Places.prepare(Array(posts.dropFirst(index + 1).prefix(2)))
-        if resumes { Resume.save(Array(posts.dropFirst(index + 1).filter { !Seen.contains($0) }.prefix(4))) }
+        if resumes { Resume.save(Array(posts.dropFirst(index + 1).filter { !Seen.contains($0) }.prefix(8))) }
         if posts.count - index <= 5 { Task { await loadMore() } }
     }
 

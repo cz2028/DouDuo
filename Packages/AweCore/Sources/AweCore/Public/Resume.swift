@@ -45,10 +45,10 @@ public struct PostStore: Sendable {
         }
     }
 
-    /// 超过半天的不用：内容旧了，图片和播放地址也会过期
+    /// 超过一天的不用：内容旧了，图片和播放地址也会过期；一天内先顶上再后台换新
     public func load() -> [Post] {
         guard let at = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-              Date.now.timeIntervalSince(at) < 43200, let d = try? Data(contentsOf: file),
+              Date.now.timeIntervalSince(at) < 86400, let d = try? Data(contentsOf: file),
               let raw = try? JSONDecoder().decode([DYAweme].self, from: d) else { return [] }
         return raw.map(Post.init)
     }

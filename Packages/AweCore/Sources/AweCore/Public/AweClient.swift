@@ -98,6 +98,9 @@ public final class AweClient {
     /// 主页和搜索只有网页接口能用，第一次要现开一个隐藏网页。快要用到时先开好；只看视频不会开
     public func warmUp() { _ = bridge.web }
 
+    /// 启动后后台登记游客 cookie，别等第一条推荐请求时再串行注册
+    public static func warmUpGuest() { Task { await DYGuest.ensure() } }
+
     public nonisolated static func log(_ s: @autoclosure () -> String) { DYLiveModel.log(s()) }
 
     /// 从进程启动到现在的毫秒数，写进调试日志

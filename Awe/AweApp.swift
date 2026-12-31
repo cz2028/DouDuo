@@ -11,6 +11,7 @@ struct AweApp: App {
     init() {
         AweClient.logLaunch("init")
         AweMute.apply()
+        Task { @MainActor in AweClient.warmUpGuest() }
     }
 
     var body: some Scene {
@@ -182,15 +183,15 @@ struct RootView: View {
         .onAppear { AweClient.logLaunch("root") }
         .task {
             // 先让视频出来
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(8))
             await Updater.shared.peek()
         }
         .task(id: "\(client.generation)|\(client.session)") {
+            // 刚启动先让视频出来，3 秒内不跟首屏抢网
+            try? await Task.sleep(for: .seconds(3))
             await router.countNotices()
-            // 刚启动先让视频出来
-            try? await Task.sleep(for: .seconds(3))
             Emoticons.shared.loadIfNeeded()
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(5))
             await Inbox.shared.refresh(minInterval: 60)
         }
     }

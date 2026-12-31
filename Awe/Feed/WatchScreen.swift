@@ -350,8 +350,13 @@ struct WatchScreen: View {
                             if !m.posts.isEmpty { page(m, s == router.stream) } else if s != router.stream { ProgressView().controlSize(.large) }
                         }
                         .containerRelativeFrame([.horizontal, .vertical])
-                        // 露出来就先拉好。还不知道在哪个城市的不在这里问
-                        .task { if s != .nearby || Locator.shared.city != nil { await m.loadIfNeeded() } }
+                        // 主流立刻拉；其它频道延后 2.5 秒，别跟首屏抢网（滑过去时会由外层 task 立即触发）
+                        .task {
+                            if s != router.stream {
+                                try? await Task.sleep(for: .seconds(2.5))
+                            }
+                            if s != .nearby || Locator.shared.city != nil { await m.loadIfNeeded() }
+                        }
                     }
                 }
                 .scrollTargetLayout()
